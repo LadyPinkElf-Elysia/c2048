@@ -25,7 +25,14 @@ typedef unsigned int ScoreType;
 
 /** 移动方向枚举 */
 typedef enum {
-	UP, DOWN, LEFT, RIGHT
+	/** 向上 */
+	UP, 
+	/** 向下 */
+	DOWN, 
+	/** 向左 */
+	LEFT, 
+	/** 向右 */
+	RIGHT
 }Direction;
 
 /**
@@ -33,7 +40,9 @@ typedef enum {
  * @note TILE_2 对应实际数字 2，TILE_4 对应实际数字 4。
  */
 typedef enum{
+	/** 表示格子值为 2 */
 	TILE_2=1,
+	/** 表示格子值为 4 */
 	TILE_4=2
 }Tile;
 
