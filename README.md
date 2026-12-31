@@ -188,8 +188,9 @@ GameContext* game = game_create(4, 4, 20);
 game_set_cell_value(game, 0, 0, 1); /* 幂次 1，即数字 2 */
 game_set_cell_value(game, 1, 2, 2); /* 幂次 2，即数字 4 */
 
-if (!game_record(game)) {
-    /* 尚无 current 快照，无法回滚；应销毁并重建游戏对象 */
+bool rollback_ok = false;
+if (!game_record(game, &rollback_ok)) {
+    /* 首次保存失败：rollback_ok == false，没有旧快照可恢复 */
 }
 ```
 
@@ -207,10 +208,14 @@ if (game_move(game, LEFT)) {
     size_t idx = /* 调用方随机生成：0 <= idx < empty_count */;
     Tile value = /* 调用方随机选择 TILE_2 或 TILE_4 */;
 
-    if (!game_place_tile(game, idx, value)) {
-        /* idx 越界；game_place_tile 已自动回滚本回合未提交的棋盘和得分 */
-    } else if (!game_record(game)) {
-        /* 历史保存失败；game_record 已自动调用 game_reload 回滚棋盘和总分 */
+    bool place_rollback_ok = false;
+    if (!game_place_tile(game, idx, value, &place_rollback_ok)) {
+        /* 落子失败：place_rollback_ok 表示是否已恢复到 current 快照 */
+    } else {
+        bool record_rollback_ok = false;
+        if (!game_record(game, &record_rollback_ok)) {
+            /* 保存失败：record_rollback_ok 表示是否已回滚 */
+        }
     }
 }
 ```
@@ -218,13 +223,19 @@ if (game_move(game, LEFT)) {
 职责分离：
 
 - `game_move`：只执行规则移动，成功时累加 `game->score`，不落子、不记录历史。
-- `game_place_tile`：把指定的新数字放进第 `idx` 个空格，不记录历史；失败时自动回滚。
-- `game_record`：显式保存当前棋盘和累计总分为新快照。
+- `game_place_tile`：把指定的新数字放进第 `idx` 个空格，不记录历史；失败时自动尝试回滚，并通过输出参数报告结果。
+- `game_record`：显式保存当前棋盘和累计总分为新快照；失败时自动尝试回滚，并通过输出参数报告结果。
 - `game_reload`：把 `current` 快照恢复到棋盘并同步累计总分，不移动历史游标。
 
 如果 `game_move` 返回 `false`，本次没有移动或合并，不应生成新数字，也不应记录新快照。
 
-`game_place_tile` 失败时会自动调用 `game_reload` 回滚本回合尚未提交的棋盘和得分，并返回 `false`。`game_record` 保存失败时也会自动调用 `game_reload`，同样返回 `false`。恢复操作本身不创建快照，也不需要分配内存。
+`game_place_tile` 和 `game_record` 的最后一个参数都是必填的 `bool* rollback_ok` 输出指针。函数返回 `true` 表示操作成功，此时 `*rollback_ok` 为 `false`，没有发生回滚。函数返回 `false` 时，会自动调用 `game_reload` 尝试恢复，`*rollback_ok` 表示回滚是否成功。恢复操作本身不创建快照，也不需要分配内存。
+
+| 函数返回值 | `*rollback_ok` | 含义 |
+|---|---|---|
+| `true` | `false` | 保存或落子成功，没有发生回滚 |
+| `false` | `true` | 操作失败，棋盘和总分已恢复到 `current` 快照 |
+| `false` | `false` | 操作失败，没有可恢复的当前快照 |
 
 一次完整回合的成功与失败路径如下：
 
@@ -234,14 +245,14 @@ flowchart TD
     MOVED -->|"false"| NOOP["返回 false<br/>棋盘和总分不变<br/>不落子、不记录"]
     MOVED -->|"true"| SCORE["累加本次得分<br/>返回 true"]
     SCORE --> RANDOM["调用方生成 idx 和 Tile"]
-    RANDOM --> PLACE["game_place_tile(game, idx, value)"]
+    RANDOM --> PLACE["game_place_tile(game, idx, value, &rollback_ok)"]
     PLACE --> PLACED{"写入成功?"}
-    PLACED -->|"false"| BADIDX["game_place_tile 返回 false<br/>idx 越界，未写入新数字<br/>内部自动调用 game_reload<br/>恢复 current 快照的棋盘和总分"]
-    PLACED -->|"true"| RECORD["game_record(game)"]
+    PLACED -->|"false"| BADIDX["返回 false<br/>rollback_ok 标记是否回滚成功<br/>恢复 current 快照的棋盘和总分"]
+    PLACED -->|"true"| RECORD["game_record(game, &rollback_ok)"]
     RECORD --> SAVED{"history_record 成功?"}
     SAVED -->|"true"| DONE["本回合完成"]
     SAVED -->|"false"| REQUIRED["game_reload(game)<br/>恢复到 current 快照<br/>同步棋盘和总分"]
-    REQUIRED --> NORECORD["返回 false<br/>本回合没有保存新快照"]
+    REQUIRED --> NORECORD["返回 false<br/>rollback_ok 标记是否回滚成功<br/>本回合没有保存新快照"]
 
     classDef fail fill:#f8d7da,stroke:#b02a37;
     classDef success fill:#d9f2e6,stroke:#198754;
@@ -249,7 +260,7 @@ flowchart TD
     class DONE success;
 ```
 
-上图的两条失败路径都会自动回滚：`game_place_tile` 失败时内部调用 `game_reload`，`game_record` 保存失败时也内部调用 `game_reload`。恢复要求已经存在一个已提交的 `current` 快照；初始化阶段首次落子或首次保存失败时没有回滚基线，调用方应销毁并重建游戏对象。
+上图的两条失败路径都会尝试回滚：`game_place_tile` 失败时内部调用 `game_reload`，`game_record` 保存失败时也内部调用 `game_reload`，并通过 `rollback_ok` 输出恢复是否成功。恢复要求已经存在一个已提交的 `current` 快照；初始化阶段首次保存失败时没有回滚基线，调用方应销毁并重建游戏对象。
 
 ### 4. 撤销和重做
 
@@ -296,8 +307,8 @@ flowchart LR
 | `game_set_cell_value(game, r, c, value)` | 直接写入格子幂次，不修改历史与总分 |
 | `game_get_empty_count(game)` | 读取棋盘空格数量 |
 | `game_move(game, dir)` | 执行移动，成功时累加得分 |
-| `game_place_tile(game, idx, value)` | 在指定空格序号放入数字；成功时不记录历史，失败时自动恢复 `current` 快照并返回 `false` |
-| `game_record(game)` | 保存当前棋盘和总分；失败时自动恢复 `current` 快照并返回 `false` |
+| `game_place_tile(game, idx, value, &rollback_ok)` | 在指定空格序号放入数字；成功返回 `true`，失败返回 `false` 并自动尝试恢复 `current` 快照；回滚是否成功写入 `rollback_ok` |
+| `game_record(game, &rollback_ok)` | 保存当前棋盘和总分；成功返回 `true`，失败返回 `false` 并自动尝试恢复 `current` 快照；回滚是否成功写入 `rollback_ok` |
 | `game_reload(game)` | 将 `current` 快照恢复到棋盘并同步总分；无当前快照返回 `false` |
 | `game_undo(game)` | 撤销一步，恢复棋盘并同步总分 |
 | `game_redo(game)` | 重做一步，恢复棋盘并同步总分 |
@@ -435,8 +446,9 @@ C 核心函数倾向于信任调用者，不重复做防御性检查：
 - `history_undo` / `history_redo` 调用前，直接使用时应先确认 `history_can_undo` / `history_can_redo`；若已经留空历史，`current` 指向哨兵，不能恢复。
 - `destroy_data` 必须非空，且与节点 `data` 的类型匹配。
 - `matrix_state_load` 要求快照与棋盘尺寸一致。
-- 当 `game_move` 成功但后续 `game_place_tile` 失败时，`game_place_tile` 会自动调用 `game_reload`，把此前移动产生的棋盘和得分修改恢复到 `current` 快照，并返回 `false`。
-- `game_record` 保存失败时会自动调用 `game_reload`，把棋盘和总分恢复到 `current` 快照，但仍返回 `false`。如果没有已提交快照，恢复会失败，调用方需销毁并重建游戏对象。
+- `game_place_tile`、`game_record` 的 `rollback_ok` 是必填输出指针，调用方必须提供有效的 `bool*`。函数返回 `true` 时，`*rollback_ok` 被置为 `false`；函数返回 `false` 时，`*rollback_ok` 表示 `game_reload` 是否成功。仅看函数返回值只能判断操作是否成功，回滚结果需要查看 `*rollback_ok`。
+- 当 `game_move` 成功但后续 `game_place_tile` 失败时，`game_place_tile` 会自动调用 `game_reload`，把此前移动产生的棋盘和得分修改恢复到 `current` 快照，并返回 `false`；回滚成功时 `rollback_ok` 为 `true`。
+- `game_record` 保存失败时会自动调用 `game_reload`，把棋盘和总分恢复到 `current` 快照，但仍返回 `false`；回滚成功时 `rollback_ok` 为 `true`。如果没有已提交快照，`rollback_ok` 为 `false`，调用方需销毁并重建游戏对象。
 - 初始数字放完后必须先成功调用一次 `game_record`，否则撤销无法回到初始棋盘。
 
 ## 设计取舍
