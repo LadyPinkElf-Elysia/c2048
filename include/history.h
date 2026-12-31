@@ -33,9 +33,10 @@ void history_destroy(History* history);
 bool history_can_undo(const History* history);
 bool history_can_redo(const History* history);
 
+bool history_reload(History* history, Matrix* matrix);
+bool history_record(History* history, Matrix* matrix, ScoreType score);
+
 void history_undo(History* history, Matrix* matrix);
 void history_redo(History* history, Matrix* matrix);
-
-bool history_record(History* history, Matrix* matrix, ScoreType score);
 
 #endif //HISTORY_H

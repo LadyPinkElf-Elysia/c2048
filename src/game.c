@@ -2,7 +2,7 @@
 
 /**
  * @file game.c
- * @brief game 层组合功能实现：资源管理、数据读写、移动、记录和撤销重做。
+ * @brief game 层组合功能实现：资源管理、数据读写、移动、记录、回滚和撤销重做。
  */
 
 /** @brief 链表节点数据释放适配函数，将 void* 转回 MatrixState* 后销毁。 */
@@ -109,7 +109,7 @@ size_t game_get_empty_count(const GameContext* game){
  * @param game 游戏上下文。
  * @param dir 合法移动方向。
  * @return 发生移动或合并返回 true；无变化返回 false 且总分不变。
- * @note 不生成新数字，也不记录历史；Python 应在成功移动后选择随机参数并调用 game_place_tile，
+ * @note 不生成新数字，也不记录历史；调用方应在成功移动后选择随机参数并调用 game_place_tile，
  *       需要保存历史时再显式调用 game_record。
  */
 bool game_move(GameContext* game, Direction dir){
@@ -124,24 +124,55 @@ bool game_move(GameContext* game, Direction dir){
 }
 
 /**
- * @brief 将当前棋盘和累计总分保存为历史快照。
+ * @brief 将历史 current 指向的快照恢复到棋盘，并同步累计总分。
  * @param game 游戏上下文。
- * @return history_record 的执行结果。
+ * @return current 指向普通快照节点并恢复成功返回 true；没有可恢复的快照返回 false。
+ * @note 不移动历史游标，不修改历史节点，只把棋盘和 game->score 恢复到当前快照的状态。
+ *       空历史时 current 指向哨兵，history_reload 返回 false，棋盘和总分保持不变。
+ *       可用于丢弃尚未提交的棋盘修改，也用于 game_place_tile、game_record 失败后的回滚。
  */
-bool game_record(GameContext* game){
-	return history_record(game->history, game->matrix, game->score);
+bool game_reload(GameContext* game) {
+	if (history_reload(game->history, game->matrix)){
+		game->score = history_current_state_score(game->history);
+		return true;
+	}
+
+	return false;
 }
 
 /**
- * @brief 按 Python 提供的空格序号和数字落子，不自动记录历史。
+ * @brief 将当前棋盘和累计总分保存为历史快照。
+ * @param game 游戏上下文。
+ * @return 保存成功返回 true；分配失败返回 false。
+ * @note 保存失败时会调用 game_reload，把棋盘和总分恢复到 current 快照。
+ *       此时函数仍返回 false，表示没有创建新快照。
+ *       如果历史为空、没有可恢复的快照，则棋盘和总分保持当前状态，调用方应销毁并重建游戏。
+ */
+bool game_record(GameContext* game){
+	if (history_record(game->history, game->matrix, game->score)) {
+		return true;
+	}
+	
+	game_reload(game);
+	return false;
+}
+
+/**
+ * @brief 按调用方提供的空格序号和数字落子，失败时回滚未提交的棋盘和得分。
  * @param game 游戏上下文。
  * @param idx 第几个空格，从 0 开始，按行优先计数。
  * @param value 要放入的数字。
- * @return gen_tile 成功放入数字返回 true；idx 越界返回 false 且棋盘不变。
- * @note 只修改棋盘，不保存快照，也不累加总分；需要记录时由调用者调用 game_record。
+ * @return 落子成功返回 true；idx 越界返回 false。
+ * @note 成功时只修改棋盘，不保存快照，也不修改累计总分；需要记录时由调用方调用 game_record。
+ *       失败时会调用 game_reload，将棋盘和总分恢复到 current 快照；没有当前快照时无法回滚。
  */
 bool game_place_tile(GameContext* game, size_t idx, Tile value) {
-	return gen_tile(game->matrix, idx, value);
+	if(gen_tile(game->matrix,idx,value)){
+		return true;
+	}
+
+	game_reload(game);
+	return false;
 }
 
 /**
@@ -177,5 +208,3 @@ bool game_redo(GameContext* game){
 
 	return true;
 }
-
-

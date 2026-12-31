@@ -29,7 +29,7 @@ typedef enum {
 }Direction;
 
 /**
- * @brief Python 生成新数字时可选择的两种格子幂次。
+ * @brief 调用方生成新数字时可选择的两种格子幂次。
  * @note TILE_2 对应实际数字 2，TILE_4 对应实际数字 4。
  */
 typedef enum{

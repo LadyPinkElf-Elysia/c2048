@@ -36,7 +36,9 @@ size_t game_get_empty_count(const GameContext* game);
 
 bool game_move(GameContext* game, Direction dir);
 
+bool game_reload(GameContext* game);
 bool game_record(GameContext* game);
+
 bool game_place_tile(GameContext* game, size_t idx, Tile value);
 
 bool game_undo(GameContext* game);
