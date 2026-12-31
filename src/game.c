@@ -143,17 +143,20 @@ bool game_reload(GameContext* game) {
 /**
  * @brief 将当前棋盘和累计总分保存为历史快照。
  * @param game 游戏上下文。
+ * @param rollback_ok 输出参数，调用者必须提供有效指针；仅在函数返回 false 时表示回滚是否成功。
  * @return 保存成功返回 true；分配失败返回 false。
  * @note 保存失败时会调用 game_reload，把棋盘和总分恢复到 current 快照。
  *       此时函数仍返回 false，表示没有创建新快照。
  *       如果历史为空、没有可恢复的快照，则棋盘和总分保持当前状态，调用方应销毁并重建游戏。
+ *       返回 true 时 *rollback_ok 置为 false；返回 false 时 *rollback_ok 等于 game_reload 的结果。
  */
-bool game_record(GameContext* game){
+bool game_record(GameContext* game, bool* rollback_ok){
 	if (history_record(game->history, game->matrix, game->score)) {
+		*rollback_ok = false;
 		return true;
 	}
 	
-	game_reload(game);
+	*rollback_ok = game_reload(game);
 	return false;
 }
 
@@ -162,16 +165,19 @@ bool game_record(GameContext* game){
  * @param game 游戏上下文。
  * @param idx 第几个空格，从 0 开始，按行优先计数。
  * @param value 要放入的数字。
+ * @param rollback_ok 输出参数，调用者必须提供有效指针；仅在函数返回 false 时表示回滚是否成功。
  * @return 落子成功返回 true；idx 越界返回 false。
  * @note 成功时只修改棋盘，不保存快照，也不修改累计总分；需要记录时由调用方调用 game_record。
  *       失败时会调用 game_reload，将棋盘和总分恢复到 current 快照；没有当前快照时无法回滚。
+ *       返回 true 时 *rollback_ok 置为 false；返回 false 时 *rollback_ok 等于 game_reload 的结果。
  */
-bool game_place_tile(GameContext* game, size_t idx, Tile value) {
+bool game_place_tile(GameContext* game, size_t idx, Tile value, bool* rollback_ok) {
 	if(gen_tile(game->matrix,idx,value)){
+		*rollback_ok = false;
 		return true;
 	}
 
-	game_reload(game);
+	*rollback_ok = game_reload(game);
 	return false;
 }
 
