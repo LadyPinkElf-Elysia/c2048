@@ -1,20 +1,18 @@
 # 2048 C 核心库
 
-一个使用 C11 编写、通过标准 C ABI 对外提供接口的 2048 游戏核心库。
-它可以编译为 Windows 动态链接库供 Python ctypes、C/C++ 或其它支持 C ABI 的调用方加载，也可以直接把源码集成进 C/C++ 项目。
-核心库负责棋盘存储、移动规则、快照、历史和游戏对象管理；
-调用方负责随机数、界面、文件读写以及胜负策略。
+一个使用 C11 编写、通过标准 C ABI 对外提供接口的 2048 游戏核心库。它可以编译为 Windows 动态链接库，也可以直接把源码集成进 C/C++ 项目或被其它支持 C ABI 的语言调用。
+
+核心库负责棋盘、移动规则、落子、计分和可选的历史扩展；随机数、界面、文件读写及胜负策略由调用方负责。
 
 ## 功能
 
 - 创建和销毁棋盘对象。
 - 执行上下左右四个方向的压缩、合并和单次计分。
-- 按幂次保存格子值；支持任意合法尺寸 `1～16` 行/列棋盘。
+- 按幂次保存格子值；支持合法尺寸 `1～16` 行/列棋盘。
 - 统计空格数量，按“第几个空格”放置新数字。
-- 创建、恢复和销毁棋盘的独立深拷贝快照。
-- 使用带哨兵双向循环链表管理历史快照。
-- 记录、撤销、重做，以及按容量裁剪旧历史。
-- 通过 `game` 层统一维护棋盘、历史与累计总分。
+- 通过 `GameConfig` 选择是否加载历史模块。
+- 可选历史模块提供快照保存、恢复、撤销、重做和容量裁剪。
+- `game_record`、`game_place_tile` 失败时通过 `rollback_ok` 报告回滚是否成功。
 - C 层不产生随机数，随机下标和数字由调用方传入，便于测试和替换随机策略。
 
 ## 架构
@@ -23,49 +21,46 @@
 flowchart TB
     CALLER["调用方<br/>C / C++ 直接调用 · Python ctypes · 其他 FFI"]
 
-    subgraph COMPOSE["组合层"]
-        GAME["game<br/>棋局组合接口"]
-    end
-
-    subgraph CORE["核心模块"]
-        LOGIC["logic<br/>压缩 / 合并 / 计分"]
+    subgraph CORE["核心游戏（不依赖历史实现）"]
+        GAME["game<br/>棋盘 / 移动 / 落子 / 计分"]
+        LOGIC["logic<br/>压缩 / 合并 / 单次计分"]
         TILE["tile<br/>空格查询 / 落子"]
-        HISTORY["history<br/>历史游标 / 撤销 / 重做 / 裁剪"]
         MATRIX["matrix<br/>棋盘存储 / 单格访问"]
-        STATE["matrix_state<br/>棋盘快照"]
-        LIST["linked_list<br/>通用双向循环链表"]
         BASE["types / constants<br/>基础类型与只读常量"]
     end
 
-    CALLER -->|"公开 C API / DLL 导出函数"| GAME
-    GAME --> LOGIC
-    GAME --> TILE
-    GAME --> HISTORY
-    GAME --> MATRIX
+    subgraph OPTIONAL["可选历史模块"]
+        MODULE["game_module_history<br/>函数指针适配层"]
+        HISTORY["history<br/>HistoryModule 快照与游标"]
+        STATE["matrix_state<br/>棋盘快照"]
+        LIST["linked_list<br/>通用双向循环链表"]
+    end
+
+    CALLER -->|"公开 C API"| GAME
+    CALLER -->|"创建并放入配置"| MODULE
+    GAME -.->|"GameConfig.history（可为 NULL）"| MODULE
+    MODULE --> HISTORY
     HISTORY --> STATE
     HISTORY --> LIST
     HISTORY --> MATRIX
+    STATE --> MATRIX
+    GAME --> LOGIC
+    GAME --> TILE
+    GAME --> MATRIX
     LOGIC --> MATRIX
     TILE --> MATRIX
-    STATE --> MATRIX
     MATRIX --> BASE
     LOGIC --> BASE
     TILE --> BASE
-    STATE --> BASE
 ```
 
-依赖方向基本是单向的：
+几个关键点：
 
-- `types`、`constants` 定义所有模块共享的类型和常量。
-- `matrix` 封装棋盘的存储布局和单格访问。
-- `logic` 只负责结算一次移动，不负责随机落子、总分和历史。
-- `tile` 提供确定性的空格查询与落子。
-- `matrix_state` 提供棋盘快照。
-- `linked_list` 是与业务无关的通用容器。
-- `history` 把快照节点组织成带游标的历史状态机。
-- `game` 是面向使用者的组合门面。
-
-接口不依赖 Python 运行时。Python 只是其中一种绑定方式；C/C++ 可以直接包含头文件并链接动态库或导入库，其它语言只需具备调用 C 函数的 FFI 能力即可。`game` 是推荐的统一入口，底层模块的公开函数同样可以由调用方直接使用。
+- `GameConfig` 定义在 `game.h`，其中只有一个可选的 `history` 模块指针。
+- `GameContext` 保存 `Matrix*`、`score` 和 `const GameConfig* config`。
+- `game.c` 不包含 `history.h`，不直接调用 `history_record` 等实现符号；它通过 `GameModuleHistory` 中的函数指针调用历史能力。
+- `game_module_history` 是可选的适配层，内部使用现有的 `HistoryModule`、`MatrixState` 和 `LinkedList`。
+- 这里不是操作系统级的动态加载库，而是 C 语言中的依赖注入：由调用方创建模块并放入配置。
 
 ## 目录
 
@@ -76,18 +71,20 @@ flowchart TB
 | [include/matrix.h](include/matrix.h) | 棋盘对象与访问接口声明 |
 | [include/logic.h](include/logic.h) | 移动规则接口声明 |
 | [include/tile.h](include/tile.h) | 空格统计与落子接口声明 |
+| [include/game.h](include/game.h) | `GameConfig`、`GameContext` 和核心游戏接口声明 |
+| [include/game_module_history.h](include/game_module_history.h) | 可选历史模块的结构、创建与销毁接口 |
+| [include/history.h](include/history.h) | `HistoryModule` 结构和底层历史操作声明 |
 | [include/matrix_state.h](include/matrix_state.h) | 快照结构与接口声明 |
 | [include/linked_list.h](include/linked_list.h) | 通用链表结构与接口声明 |
-| [include/history.h](include/history.h) | 历史结构、快照访问和撤销重做接口声明 |
-| [include/game.h](include/game.h) | 游戏上下文和组合接口声明 |
 | [src/constants.c](src/constants.c) | 常量定义 |
 | [src/matrix.c](src/matrix.c) | 棋盘创建、销毁和单格访问 |
 | [src/logic.c](src/logic.c) | 压缩、合并、计分实现 |
 | [src/tile.c](src/tile.c) | 空格统计与确定性落子实现 |
+| [src/game.c](src/game.c) | 核心游戏功能和可选模块调度 |
+| [src/game_module_history.c](src/game_module_history.c) | 历史模块适配与生命周期管理 |
+| [src/history.c](src/history.c) | 历史记录、撤销重做、裁剪实现 |
 | [src/matrix_state.c](src/matrix_state.c) | 快照保存、恢复、销毁实现 |
 | [src/linked_list.c](src/linked_list.c) | 通用链表实现 |
-| [src/history.c](src/history.c) | 历史记录、撤销重做、裁剪实现 |
-| [src/game.c](src/game.c) | 面向使用者的组合功能实现 |
 | [build.bat](build.bat) | MinGW GCC 的 Windows DLL 构建脚本 |
 
 函数级 Doxygen 注释集中在 `.c` 实现文件；头文件保留文件、结构体、字段和类型说明。
@@ -112,6 +109,8 @@ flowchart TB
 
 环境：Windows、MinGW-w64 GCC。加载 DLL 的进程必须与 DLL 位数一致（通常为 64 位）。
 
+包含可选历史模块的完整构建：
+
 ```cmd
 cd /d "D:\学习资源\Cmain\2048面向对象版"
 build.bat
@@ -123,7 +122,8 @@ build.bat
 gcc -std=c11 -O2 -Wall -Wextra -Wpedantic ^
     -shared -o build\lib2048.dll ^
     src\constants.c src\linked_list.c src\matrix_state.c ^
-    src\history.c src\tile.c src\logic.c src\matrix.c src\game.c ^
+    src\history.c src\game_module_history.c ^
+    src\tile.c src\logic.c src\matrix.c src\game.c ^
     -Wl,--export-all-symbols ^
     -Wl,--out-implib,build\lib2048.a
 ```
@@ -135,48 +135,123 @@ build\lib2048.dll
 build\lib2048.a
 ```
 
-修改 C 源码后，需要重新构建并把最新的 `lib2048.dll` 放到调用方加载的目录。
+只构建核心游戏、不包含历史模块时，可以不编译：
+
+```text
+src\game_module_history.c
+src\history.c
+src\matrix_state.c
+src\linked_list.c
+```
+
+例如：
+
+```cmd
+gcc -std=c11 -O2 -Wall -Wextra -Wpedantic ^
+    -shared -o build\lib2048core.dll ^
+    src\constants.c src\matrix.c src\logic.c src\tile.c src\game.c ^
+    -Wl,--export-all-symbols
+```
+
+修改 C 源码后，需要重新构建并同步 `lib2048.dll` 及调用方绑定。
 
 ## 调用方式
 
 | 调用方 | 调用方式 |
 |---|---|
 | C / C++ | 包含 `include` 下的头文件，链接 `lib2048.dll` 的导入库 `lib2048.a`，或直接把源文件加入工程 |
-| Python | 用 `ctypes.CDLL` 加载 DLL 并设置函数签名，详见下一节 |
-| 其它语言 | 只要支持调用 C ABI 的 FFI，就可以加载 DLL；传递结构体指针时应保持 `GameContext*` 为不透明句柄 |
+| Python | 用 `ctypes.CDLL` 加载 DLL 并设置函数签名 |
+| 其它语言 | 只要支持调用 C ABI 的 FFI，就可以加载 DLL；保存 `GameContext*` 为不透明句柄 |
 
-底层模块的公开 C 函数也可以直接调用；只通过 `game` 接口使用时，不需要了解链表、快照或移动算法的内部布局。
+核心 `game` 接口可以在不链接历史实现的情况下使用。若需要历史功能，调用方额外创建 `GameModuleHistory` 并放入 `GameConfig`。
 
-## Python 侧加载
+### Python ctypes 绑定注意
 
-Python 通过 `ctypes.CDLL` 加载 DLL。每个导出函数必须按 C 签名设置 `argtypes` 和 `restype`，否则指针和 64 位整数会被错误解释。
-
-常用映射：
+当前 C API 的 `game_create` 参数是 `(rows, cols, config)`，不是旧版的 `(rows, cols, capacity)`。使用 ctypes 时需要同步：
 
 | C 类型 | ctypes 类型 |
 |---|---|
-| `GameContext*` | `ctypes.c_void_p` |
-| `CellValue`、`PositionValueType` | `ctypes.c_uint8` |
-| `ScoreType` | `ctypes.c_uint` |
-| `size_t` | `ctypes.c_size_t` |
-| `bool` | `ctypes.c_bool` |
-| `Direction`、`Tile` | `ctypes.c_int` |
+| `GameContext*`、`GameModuleHistory*` | `ctypes.c_void_p` |
+| `const GameConfig*` | 指向对应 `ctypes.Structure` 的指针，或按不透明指针传递 |
+| `bool*` | `ctypes.POINTER(ctypes.c_bool)`，实参用 `ctypes.byref(...)` |
+| `GameConfig` | 含有一个 `c_void_p` 类型 `history` 字段的 `ctypes.Structure` |
 
-DLL 路径可以在 `bindings.toml` 的 `[library] path` 中配置，路径可相对于该 TOML 文件解析。DLL 的函数名、参数类型和返回类型也可以在 TOML 中集中配置，由 Python 启动时批量绑定。
+Python 侧还需绑定 `game_module_history_create(size_t) -> void*` 和 `game_module_history_destroy(void*) -> void`。在 Python 绑定同步到新签名之前，不应加载重新构建的 DLL。
+
+## 模块使用方式
+
+### 1. 启用历史模块
+
+```c
+#include "game.h"
+#include "game_module_history.h"
+
+GameModuleHistory* history_module =
+    game_module_history_create(20);
+
+if (history_module == NULL) {
+    /* 模块分配失败 */
+}
+
+GameConfig config = {
+    .history = history_module,
+};
+
+GameContext* game = game_create(4, 4, &config);
+
+if (game == NULL) {
+    game_module_history_destroy(history_module);
+    /* 棋盘或上下文分配失败 */
+}
+```
+
+`GameConfig` 和 `history_module` 都必须比 `GameContext` 活得更久。`game_module_history_create` 内部会创建 `LinkedList` 和 `HistoryModule`，并填充 `record`、`reload`、`undo`、`redo` 回调。
+
+### 2. 不启用历史模块
+
+```c
+GameContext* game = game_create(4, 4, NULL);
+```
+
+此时：
+
+- `game_move`、`game_place_tile`、棋盘读写、得分查询仍可使用。
+- `game_record` 返回 `false`，`rollback_ok` 为 `false`。
+- `game_reload`、`game_undo`、`game_redo` 返回 `false`。
+- `game_place_tile` 失败时没有历史可回滚，`rollback_ok` 为 `false`。
+
+### 3. 销毁顺序
+
+```c
+game_destroy(game);
+game_module_history_destroy(history_module);
+```
+
+`Game` 只借用配置指针，不负责销毁 `GameConfig` 或其中模块。
 
 ## 使用流程
+
+以下流程以启用历史模块为前提。
 
 ### 1. 创建游戏
 
 ```c
-GameContext* game = game_create(4, 4, 20);
+GameModuleHistory* history_module =
+    game_module_history_create(20);
+
+GameConfig config = {
+    .history = history_module,
+};
+
+GameContext* game = game_create(4, 4, &config);
 ```
 
-`game_create` 创建：
+创建后：
 
-- 一个全空的棋盘；
-- 一个空历史，`current` 指向哨兵；
-- 初始累计总分 `0`。
+- 棋盘全空；
+- 累计总分 `0`；
+- 历史模块内部历史为空，`current` 指向哨兵；
+- `game->config` 指向调用方传入的 `config`。
 
 此时还没有初始快照，也没有初始数字。
 
@@ -194,16 +269,14 @@ if (!game_record(game, &rollback_ok)) {
 }
 ```
 
-也可以先在高层绑定层用随机下标和随机数字放入若干初始数字，全部放完以后只记录一次初始快照。
+也可以先在高层次绑定中用随机下标和随机数字放入若干初始数字，全部放完以后只记录一次初始快照。
 
-第一次保存时历史为空，`current` 指向哨兵。如果此时 `game_record` 失败，`game_reload` 会返回 `false`，没有旧状态可恢复，调用方应销毁并重新创建游戏对象。只有在初始快照成功保存之后，普通回合才具备回滚基线。
+第一次保存时历史为空，`current` 指向哨兵。如果此时 `game_record` 失败，`game_reload` 返回 `false`，没有旧状态可恢复，调用方应销毁并重新创建游戏对象。只有在初始快照成功保存之后，普通回合才具备回滚基线。
 
 ### 3. 一次移动
 
 ```c
 if (game_move(game, LEFT)) {
-    /* 已经累加本次移动得分，接下来由调用方决定新数字 */
-
     size_t empty_count = game_get_empty_count(game);
     size_t idx = /* 调用方随机生成：0 <= idx < empty_count */;
     Tile value = /* 调用方随机选择 TILE_2 或 TILE_4 */;
@@ -222,22 +295,24 @@ if (game_move(game, LEFT)) {
 
 职责分离：
 
-- `game_move`：只执行规则移动，成功时累加 `game->score`，不落子、不记录历史。
-- `game_place_tile`：把指定的新数字放进第 `idx` 个空格，不记录历史；失败时自动尝试回滚，并通过输出参数报告结果。
-- `game_record`：显式保存当前棋盘和累计总分为新快照；失败时自动尝试回滚，并通过输出参数报告结果。
-- `game_reload`：把 `current` 快照恢复到棋盘并同步累计总分，不移动历史游标。
+- `game_move`：执行移动，成功时累加 `game->score`，不落子、不记录历史。
+- `game_place_tile`：把指定的新数字放进第 `idx` 个空格，不记录历史；失败时尝试回滚。
+- `game_record`：调用历史模块保存当前棋盘和累计总分；失败时尝试回滚。
+- `game_reload`：通过历史模块恢复 `current` 快照的棋盘和总分，不移动游标。
 
 如果 `game_move` 返回 `false`，本次没有移动或合并，不应生成新数字，也不应记录新快照。
 
-`game_place_tile` 和 `game_record` 的最后一个参数都是必填的 `bool* rollback_ok` 输出指针。函数返回 `true` 表示操作成功，此时 `*rollback_ok` 为 `false`，没有发生回滚。函数返回 `false` 时，会自动调用 `game_reload` 尝试恢复，`*rollback_ok` 表示回滚是否成功。恢复操作本身不创建快照，也不需要分配内存。
+`game_place_tile` 和 `game_record` 的最后一个参数都是必填的 `bool* rollback_ok` 输出指针：
 
 | 函数返回值 | `*rollback_ok` | 含义 |
 |---|---|---|
 | `true` | `false` | 保存或落子成功，没有发生回滚 |
 | `false` | `true` | 操作失败，棋盘和总分已恢复到 `current` 快照 |
-| `false` | `false` | 操作失败，没有可恢复的当前快照 |
+| `false` | `false` | 操作失败，没有历史模块、没有可恢复快照，或回滚失败 |
 
-一次完整回合的成功与失败路径如下：
+恢复操作本身不创建快照，也不需要分配内存。如果未加载历史模块，`rollback_ok` 始终为 `false`。
+
+一次完整回合（启用历史模块时）的成功与失败路径：
 
 ```mermaid
 flowchart TD
@@ -247,12 +322,12 @@ flowchart TD
     SCORE --> RANDOM["调用方生成 idx 和 Tile"]
     RANDOM --> PLACE["game_place_tile(game, idx, value, &rollback_ok)"]
     PLACE --> PLACED{"写入成功?"}
-    PLACED -->|"false"| BADIDX["返回 false<br/>rollback_ok 标记是否回滚成功<br/>恢复 current 快照的棋盘和总分"]
+    PLACED -->|"false"| BADIDX["返回 false<br/>rollback_ok 标记是否回滚成功"]
     PLACED -->|"true"| RECORD["game_record(game, &rollback_ok)"]
-    RECORD --> SAVED{"history_record 成功?"}
+    RECORD --> SAVED{"模块保存成功?"}
     SAVED -->|"true"| DONE["本回合完成"]
-    SAVED -->|"false"| REQUIRED["game_reload(game)<br/>恢复到 current 快照<br/>同步棋盘和总分"]
-    REQUIRED --> NORECORD["返回 false<br/>rollback_ok 标记是否回滚成功<br/>本回合没有保存新快照"]
+    SAVED -->|"false"| REQUIRED["通过模块调用 reload<br/>恢复到 current 快照"]
+    REQUIRED --> NORECORD["返回 false<br/>rollback_ok 标记是否回滚成功"]
 
     classDef fail fill:#f8d7da,stroke:#b02a37;
     classDef success fill:#d9f2e6,stroke:#198754;
@@ -260,7 +335,7 @@ flowchart TD
     class DONE success;
 ```
 
-上图的两条失败路径都会尝试回滚：`game_place_tile` 失败时内部调用 `game_reload`，`game_record` 保存失败时也内部调用 `game_reload`，并通过 `rollback_ok` 输出恢复是否成功。恢复要求已经存在一个已提交的 `current` 快照；初始化阶段首次保存失败时没有回滚基线，调用方应销毁并重建游戏对象。
+上图的两条失败路径都会通过历史模块尝试回滚。恢复要求已经存在一个已提交的 `current` 快照；初始化阶段首次保存失败时没有回滚基线，调用方应销毁并重建游戏对象。
 
 ### 4. 撤销和重做
 
@@ -274,25 +349,28 @@ if (game_redo(game)) {
 }
 ```
 
-`game_undo`、`game_redo` 内部已经包含边界判断、棋盘恢复和总分同步。直接调用 `history_undo`、`history_redo` 时，调用者必须先用 `history_can_undo`、`history_can_redo` 检查，并手动同步总分。
+`game_undo`、`game_redo` 通过配置中的历史模块完成边界判断、棋盘恢复和总分同步。直接调用 `history_undo`、`history_redo` 时必须先检查 `history_can_undo`、`history_can_redo`，并手动同步棋盘所在对象的累计总分。
 
 ### 5. 销毁
 
 ```c
 game_destroy(game);
+game_module_history_destroy(history_module);
 ```
 
-按顺序释放：
+释放顺序：
 
 ```mermaid
 flowchart LR
-    A["History"] --> B["LinkedList 节点及 MatrixState"]
-    B --> C["LinkedList 对象"]
-    C --> D["Matrix 各行及 Matrix 对象"]
-    D --> E["GameContext"]
+    A["game_destroy"] --> B["释放 GameContext 的 Matrix 和 GameContext 本身"]
+    C["game_module_history_destroy"] --> D["HistoryModule"]
+    D --> E["LinkedList 节点及 MatrixState"]
+    E --> F["LinkedList 对象和历史数据"]
 ```
 
-不要额外释放 `game->matrix`、`game->history` 或历史节点的 `data`。
+- `game_destroy` 只释放 `Matrix` 和 `GameContext`。
+- `game_module_history_destroy` 释放 `HistoryModule`、所有快照和链表对象。
+- `Game` 不拥有 `GameConfig` 或 `GameModuleHistory`，不要依赖 `game_destroy` 自动释放它们。
 
 ## 主要接口
 
@@ -300,18 +378,40 @@ flowchart LR
 
 | 函数 | 功能 |
 |---|---|
-| `game_create(rows, cols, capacity)` | 创建空棋盘、空历史和游戏上下文 |
-| `game_destroy(game)` | 释放整个游戏 |
+| `game_create(rows, cols, config)` | 创建空棋盘和游戏上下文；`config` 可为 NULL |
+| `game_destroy(game)` | 释放棋盘和 `GameContext`，不释放配置或历史模块 |
 | `game_get_score(game)` | 读取当前累计总分 |
 | `game_get_cell_value(game, r, c)` | 读取指定格子的幂次 |
 | `game_set_cell_value(game, r, c, value)` | 直接写入格子幂次，不修改历史与总分 |
 | `game_get_empty_count(game)` | 读取棋盘空格数量 |
 | `game_move(game, dir)` | 执行移动，成功时累加得分 |
-| `game_place_tile(game, idx, value, &rollback_ok)` | 在指定空格序号放入数字；成功返回 `true`，失败返回 `false` 并自动尝试恢复 `current` 快照；回滚是否成功写入 `rollback_ok` |
-| `game_record(game, &rollback_ok)` | 保存当前棋盘和总分；成功返回 `true`，失败返回 `false` 并自动尝试恢复 `current` 快照；回滚是否成功写入 `rollback_ok` |
-| `game_reload(game)` | 将 `current` 快照恢复到棋盘并同步总分；无当前快照返回 `false` |
-| `game_undo(game)` | 撤销一步，恢复棋盘并同步总分 |
-| `game_redo(game)` | 重做一步，恢复棋盘并同步总分 |
+| `game_place_tile(game, idx, value, &rollback_ok)` | 放入数字；失败时尝试回滚，结果写入 `rollback_ok` |
+| `game_record(game, &rollback_ok)` | 通过历史模块保存快照；失败时尝试回滚，结果写入 `rollback_ok` |
+| `game_reload(game)` | 通过历史模块恢复到 `current` 快照并同步总分 |
+| `game_undo(game)` | 通过历史模块撤销一步 |
+| `game_redo(game)` | 通过历史模块重做一步 |
+
+未配置历史模块时，`game_record`、`game_reload`、`game_undo`、`game_redo` 均返回 `false`，`game_place_tile` 失败时也不会回滚。
+
+### game_module_history 可选模块
+
+```c
+typedef struct GameModuleHistory {
+    void* ctx;
+
+    bool (*record)(void* ctx, Matrix* matrix, ScoreType score);
+    bool (*reload)(void* ctx, Matrix* matrix, ScoreType* score);
+    bool (*undo)(void* ctx, Matrix* matrix, ScoreType* score);
+    bool (*redo)(void* ctx, Matrix* matrix, ScoreType* score);
+} GameModuleHistory;
+```
+
+| 函数 | 功能 |
+|---|---|
+| `game_module_history_create(capacity)` | 创建 `LinkedList`、`HistoryModule` 和适配模块；状态放在 `ctx` |
+| `game_module_history_destroy(module)` | 销毁内部历史、快照、链表并释放模块 |
+
+`capacity == 0` 表示历史长度不限制，正数表示最多保留的快照数（包含当前快照）。
 
 ### matrix 棋盘接口
 
@@ -338,10 +438,10 @@ MoveResult move_logic(Matrix* self, Direction dir);
 - `get_empty_count(matrix)`：统计空格数量。
 - `gen_tile(matrix, idx, value)`：按行优先找到第 `idx` 个空格并写入 `Tile`；找不到返回 `false`，棋盘不变。
 
-### history 历史接口
+### history 底层历史接口
 
-- `history_create(list, capacity)`：为已创建的链表分配历史对象；`capacity == 0` 表示不限制数量。
-- `history_destroy(history)`：释放快照节点、链表对象和 History。
+- `history_create(list, capacity)`：为已创建的链表分配 `HistoryModule`；`capacity == 0` 表示不限制数量。
+- `history_destroy(history)`：释放快照节点、链表对象和 `HistoryModule`。
 - `history_record(history, matrix, score)`：保存快照；成功时清理旧重做分支、追加节点、移动游标并裁剪容量。
 - `history_can_undo(history)`：是否存在前驱快照。
 - `history_can_redo(history)`：是否存在后继快照。
@@ -350,6 +450,8 @@ MoveResult move_logic(Matrix* self, Direction dir);
 - `history_redo(history, matrix)`：游标移到后继，并恢复棋盘。
 - `history_current_state(history)`：读取当前快照指针；空历史时不能调用。
 - `history_current_state_score(history)`：读取当前快照保存的总分。
+
+通常通过 `game_module_history_*` 和 `game_*` 使用历史能力，不需要直接调用这一层。
 
 ### linked_list 通用链表接口
 
@@ -386,7 +488,7 @@ flowchart LR
     class S2 current
 ```
 
-图中相邻节点之间是双向的 `prev/next` 连接；Mermaid 连线只表示相邻关系，高亮的 `S2` 是当前的 `current`。
+图中相邻节点之间是双向的 `prev/next` 连接；高亮的 `S2` 是当前的 `current`。
 
 - `current` 之前的节点：可撤销。
 - `current` 之后的节点：可重做。
@@ -405,25 +507,33 @@ flowchart LR
 - `MatrixState.score`：保存该快照时的累计总分。
 - `history_record` 保存累计总分。
 - `matrix_state_load` 只恢复棋盘格子，不修改 `GameContext.score`。
-- `game_reload` 同时恢复棋盘和 `GameContext.score`，不移动历史游标。
-- `history_undo`/`history_redo` 只恢复棋盘；由 `game_undo`/`game_redo` 再读取当前快照分数并同步给 `GameContext.score`。
+- 历史模块的 `reload`、`undo`、`redo` 回调在恢复棋盘后同步更新调用方传入的 `score`。
+- `game_reload`、`game_undo`、`game_redo` 通过模块回调同步 `GameContext.score`。
 
-## 内存所有权
+## 内存与生命周期
 
 ```mermaid
 flowchart TB
+    CALLER["调用方"]
     G["GameContext<br/>game_create / game_destroy"]
+    CFG["GameConfig<br/>history 可为 NULL"]
     M["Matrix<br/>matrix_create / matrix_destroy"]
     MD["Matrix.data<br/>逐行分配的 CellValue 数组"]
-    H["History<br/>history_create / history_destroy"]
+    MOD["GameModuleHistory<br/>game_module_history_create / destroy"]
+    H["HistoryModule<br/>history_create / history_destroy"]
     L["LinkedList<br/>linked_list_create / linked_list_destroy"]
     N["LinkedListNode<br/>普通快照节点"]
     S["MatrixState<br/>matrix_state_save / matrix_state_destroy"]
     SD["MatrixState.data<br/>连续的一维 CellValue 数组"]
 
+    CALLER -->|"拥有"| G
+    CALLER -->|"拥有"| CFG
+    CALLER -->|"拥有"| MOD
     G -->|"拥有"| M
-    G -->|"拥有"| H
+    G -.->|"借用 const 指针"| CFG
+    CFG -.->|"引用历史模块"| MOD
     M -->|"拥有"| MD
+    MOD -->|"ctx 指向"| H
     H -->|"拥有"| L
     L -->|"包含普通节点"| N
     N -->|"data 指向"| S
@@ -431,9 +541,12 @@ flowchart TB
     H -.->|"current 指向某个普通节点"| N
 ```
 
-- `matrix_state_destroy` 由 game.c 的 `destroy_state(void*)` 适配为链表回调。
-- 链表节点被删除时自动调用 `destroy_state` 释放快照。
-- `history_destroy` 负责销毁整个链表；`game_destroy` 之后不能再访问任何内部指针。
+- `Game` 拥有 `Matrix` 和 `GameContext`，不拥有 `GameConfig` 或模块。
+- `GameConfig` 通常放在调用方栈上；其生命周期必须覆盖 `GameContext`。
+- `GameModuleHistory` 拥有内部的 `HistoryModule`；`HistoryModule` 拥有链表，链表节点拥有 `MatrixState`。
+- [game_module_history.c](src/game_module_history.c) 中的 `destroy_state(void*)` 被设置为链表数据释放回调，节点删除时释放对应的 `MatrixState`。
+- 销毁时应先调用 `game_destroy(game)`，再调用 `game_module_history_destroy(history_module)`。
+- 销毁模块后，不应再通过任何旧 `GameContext` 调用 `game_record`、`game_reload`、`game_undo`、`game_redo` 或 `game_place_tile` 的失败回滚路径。
 - 高层绑定通常把 `GameContext*` 作为不透明句柄，通过 API 访问；调用方不应自行 `free` C 分配的内部内存。
 
 ## 调用前条件与失败处理
@@ -441,21 +554,25 @@ flowchart TB
 C 核心函数倾向于信任调用者，不重复做防御性检查：
 
 - `rows`、`cols` 必须满足 `1 <= rows <= 16`、`1 <= cols <= 16`。
-- 所有传入的棋盘、历史、链表和快照指针必须有效。
+- 所有传入的棋盘、历史、链表、快照和模块指针必须有效。
+- `GameConfig`、其引用的模块以及模块的 `ctx` 必须比 `GameContext` 活得更久。
+- 模块结构中的回调必须非空；通过 `game_module_history_create` 创建的实例会由工厂填好全部回调。
 - 读写格子前，调用者必须保证 `r`、`c` 在范围内；通过无符号 C 类型绑定传参时（例如 ctypes 的 `c_uint8`），负坐标可能被转换，必须先校验。
-- `history_undo` / `history_redo` 调用前，直接使用时应先确认 `history_can_undo` / `history_can_redo`；若已经留空历史，`current` 指向哨兵，不能恢复。
+- `history_undo` / `history_redo` 调用前，直接使用时应先确认 `history_can_undo` / `history_can_redo`；若历史为空，`current` 指向哨兵，不能恢复。
 - `destroy_data` 必须非空，且与节点 `data` 的类型匹配。
 - `matrix_state_load` 要求快照与棋盘尺寸一致。
-- `game_place_tile`、`game_record` 的 `rollback_ok` 是必填输出指针，调用方必须提供有效的 `bool*`。函数返回 `true` 时，`*rollback_ok` 被置为 `false`；函数返回 `false` 时，`*rollback_ok` 表示 `game_reload` 是否成功。仅看函数返回值只能判断操作是否成功，回滚结果需要查看 `*rollback_ok`。
-- 当 `game_move` 成功但后续 `game_place_tile` 失败时，`game_place_tile` 会自动调用 `game_reload`，把此前移动产生的棋盘和得分修改恢复到 `current` 快照，并返回 `false`；回滚成功时 `rollback_ok` 为 `true`。
-- `game_record` 保存失败时会自动调用 `game_reload`，把棋盘和总分恢复到 `current` 快照，但仍返回 `false`；回滚成功时 `rollback_ok` 为 `true`。如果没有已提交快照，`rollback_ok` 为 `false`，调用方需销毁并重建游戏对象。
-- 初始数字放完后必须先成功调用一次 `game_record`，否则撤销无法回到初始棋盘。
+- `game_place_tile`、`game_record` 的 `rollback_ok` 是必填输出指针，调用方必须提供有效的 `bool*`。函数返回 `true` 时，`*rollback_ok` 被置为 `false`；函数返回 `false` 时，`*rollback_ok` 表示回滚是否成功。
+- 未配置历史模块时，`game_record`、`game_reload`、`game_undo`、`game_redo` 返回 `false`，不会修改棋盘或得分。
+- `game_record` 保存失败时会通过模块调用 `reload`，把棋盘和总分恢复到 `current` 快照，但仍返回 `false`；回滚成功时 `rollback_ok` 为 `true`。如果没有已提交快照，`rollback_ok` 为 `false`。
+- 当 `game_move` 成功但后续 `game_place_tile` 失败时，若存在历史模块和当前快照，`game_place_tile` 会自动回滚并返回 `false`；回滚结果见 `rollback_ok`。
+- 初始数字放完后必须先成功调用一次 `game_record`，否则撤销和失败回滚都没有基线。
 
 ## 设计取舍
 
+- **可选模块而非强绑定**：核心 `game` 只通过 `GameConfig.history` 中的函数指针使用历史功能，不直接链接历史实现。
 - **确定性核心**：随机数由调用方传入，C 的移动、查询和落子均可独立测试。
 - **存储封装**：棋盘内部布局只由 matrix 模块访问，未来可由二维行指针改为一维连续存储。
 - **通用链表**：节点级 `link/unlink` 与高层 `push/remove` 并存，既支持日常操作也支持节点复用。
-- **快照与游标解耦**：快照只描述棋盘和分数，链表负责保存顺序，History 负责当前位置及撤销重做。
+- **快照与游标解耦**：快照只描述棋盘和分数，链表负责保存顺序，`HistoryModule` 负责当前位置及撤销重做。
 - **显式记录**：game 层不把落子和记录强绑定，调用层可按回合决定何时保存快照。
 - **不提供线程安全**：多线程同时操作同一对象需要外部同步；链表操作的原子性是单线程 API 语义上的无失败完成，不是锁。

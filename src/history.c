@@ -7,32 +7,32 @@
  */
 
  /**
-  * @brief 返回 current 指向的当前快照。
+ * @brief 返回 HistoryModule 的 current 指向的当前快照。
   * @param history 历史对象，current 必须指向普通快照节点。
   * @return 当前节点的 MatrixState 指针。
   */
-MatrixState* history_current_state(History* history) {
+MatrixState* history_current_state(HistoryModule* history) {
 	return (MatrixState*)history->current->data;
 }
 
 /**
- * @brief 返回当前快照保存的累计总分。
+ * @brief 返回 HistoryModule 当前快照保存的累计总分。
  * @param history 历史对象，current 必须指向普通快照节点。
  * @return 当前快照的 score。
  */
-ScoreType history_current_state_score(History* history) {
+ScoreType history_current_state_score(HistoryModule* history) {
 	return history_current_state(history)->score;
 }
 
 /**
- * @brief 为已经创建的链表分配历史对象。
+ * @brief 为已经创建的链表分配 HistoryModule。
  * @param list 已初始化且设置好数据释放回调的链表。
  * @param capacity 最多保留的快照数量，0 表示不限制。
- * @return 分配成功返回历史对象，失败返回 NULL。
+ * @return 分配成功返回 HistoryModule，失败返回 NULL。
  * @note 创建后 current 指向哨兵；历史销毁时会释放链表对象本身。
  */
-History* history_create(LinkedList* list, size_t capacity) {
-	History* history = (History*)malloc(sizeof(History));
+HistoryModule* history_create(LinkedList* list, size_t capacity) {
+	HistoryModule* history = (HistoryModule*)malloc(sizeof(HistoryModule));
 	if (history == NULL) {
 		return NULL;
 	}
@@ -45,10 +45,10 @@ History* history_create(LinkedList* list, size_t capacity) {
 }
 
 /**
- * @brief 释放所有快照节点、链表对象和 History 对象。
+ * @brief 释放所有快照节点、链表对象和 HistoryModule 对象。
  * @param history 有效历史对象。
  */
-void history_destroy(History* history) {
+void history_destroy(HistoryModule* history) {
 	linked_list_destroy(history->list);
 	free(history);
 }
@@ -58,7 +58,7 @@ void history_destroy(History* history) {
  * @param history 历史对象。
  * @return 可以撤销返回 true，否则返回 false。
  */
-bool history_can_undo(const History* history) {
+bool history_can_undo(const HistoryModule* history) {
 	return history->current->prev != linked_list_sentinel(history->list);
 }
 
@@ -67,7 +67,7 @@ bool history_can_undo(const History* history) {
  * @param history 历史对象。
  * @return 可以重做返回 true，否则返回 false。
  */
-bool history_can_redo(const History* history) {
+bool history_can_redo(const HistoryModule* history) {
 	return history->current->next != linked_list_sentinel(history->list);
 }
 
@@ -75,7 +75,7 @@ bool history_can_redo(const History* history) {
  * @brief 删除 current 后面的所有旧重做节点。
  * @param history 历史对象；current 保持不变。
  */
-static void history_truncate(History* history) {
+static void history_truncate(HistoryModule* history) {
 	while (history->current->next != linked_list_sentinel(history->list)) {
 		linked_list_remove(history->list, history->current->next);
 	}
@@ -85,7 +85,7 @@ static void history_truncate(History* history) {
  * @brief 按 capacity 从最旧端裁剪快照，capacity 为 0 时不限制。
  * @param history 历史对象，调用时 current 应位于最新尾部。
  */
-static void history_prune(History* history) {
+static void history_prune(HistoryModule* history) {
 	//不限长度
 	if (history->capacity == 0) {
 		return;
@@ -103,7 +103,7 @@ static void history_prune(History* history) {
  * @return 成功恢复棋盘返回 true；空历史、current 指向哨兵时返回 false。
  * @note 只恢复棋盘格子，不移动游标，也不修改历史节点或累计总分。
  */
-bool history_reload(History* history, Matrix* matrix) {
+bool history_reload(HistoryModule* history, Matrix* matrix) {
 	if (history->current == linked_list_sentinel(history->list)) {
 		return false;
 	}
@@ -120,7 +120,7 @@ bool history_reload(History* history, Matrix* matrix) {
  * @return 快照和节点分配成功返回 true，否则返回 false 且历史不变。
  * @note 先分配成功再截断旧重做分支，最后尾插新快照并裁剪最旧历史。
  */
-bool history_record(History* history, Matrix* matrix, ScoreType score) {
+bool history_record(HistoryModule* history, Matrix* matrix, ScoreType score) {
 	MatrixState* state = matrix_state_save(matrix, score);
 	if (state == NULL) {
 		return false;
@@ -148,7 +148,7 @@ bool history_record(History* history, Matrix* matrix, ScoreType score) {
  * @param matrix 目标棋盘。
  * @note 调用前必须保证 history_can_undo(history) 为 true。
  */
-void history_undo(History* history, Matrix* matrix) {
+void history_undo(HistoryModule* history, Matrix* matrix) {
 	history->current = history->current->prev;
 	history_reload(history, matrix);
 }
@@ -159,7 +159,7 @@ void history_undo(History* history, Matrix* matrix) {
  * @param matrix 目标棋盘。
  * @note 调用前必须保证 history_can_redo(history) 为 true。
  */
-void history_redo(History* history, Matrix* matrix) {
+void history_redo(HistoryModule* history, Matrix* matrix) {
 	history->current = history->current->next;
 	history_reload(history, matrix);
 }

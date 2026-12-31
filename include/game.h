@@ -3,8 +3,6 @@
 
 #include "types.h"
 #include "matrix.h"
-#include "history.h"
-#include "matrix_state.h"
 #include "tile.h"
 #include "logic.h"
 
@@ -13,24 +11,35 @@
  * @brief 面向使用者的 2048 组合功能接口。
  */
 
+typedef struct GameModuleHistory GameModuleHistory;
+
+/**
+ * @brief 游戏的模块配置。
+ * @note history 为 NULL 表示不加载历史模块，此时保存、撤销和重做不可用。
+ *       Game 只借用配置指针，配置和模块必须比 GameContext 活得更久。
+ */
+typedef struct GameConfig {
+	const GameModuleHistory* history; /**< 历史模块指针；NULL 表示不启用历史。 */
+} GameConfig;
+
 /**
  * @brief 一局游戏共享的上下文。
- * @note matrix 和 history 都由 game_create 创建，并由 game_destroy 统一释放。
- *       score 是当前棋盘对应的累计总分，会在移动、撤销和重做时同步维护。
+ * @note matrix 由 game_create 创建并由 game_destroy 释放；
+ *       config 及其中的模块由调用方管理，Game 不负责销毁。
  */
 typedef struct {
 	Matrix* matrix;       /**< 当前棋盘对象。 */
-	History* history;     /**< 当前历史对象，拥有保存快照的链表。 */
 	ScoreType score;      /**< 当前累计总分。 */
+	const GameConfig* config; /**< 可选的模块配置指针，可以为 NULL。 */
 } GameContext;
 
-GameContext* game_create(PositionValueType rows, PositionValueType cols, size_t capacity);
+GameContext* game_create(PositionValueType rows,PositionValueType cols,const GameConfig* config);
 void game_destroy(GameContext* game);
 
 ScoreType game_get_score(const GameContext* game);
 
-CellValue game_get_cell_value(const GameContext* game,PositionValueType r,PositionValueType c);
-void game_set_cell_value(GameContext* game,PositionValueType r,PositionValueType c,CellValue value);
+CellValue game_get_cell_value(const GameContext* game, PositionValueType r, PositionValueType c);
+void game_set_cell_value(GameContext* game, PositionValueType r, PositionValueType c, CellValue value);
 
 size_t game_get_empty_count(const GameContext* game);
 
