@@ -5,8 +5,15 @@
  * @brief 棋盘快照的保存、恢复和销毁实现。
  */
 
+/**
+ * @brief 将棋盘行列坐标转换成行优先的一维下标。
+ * @param self 提供 cols 的棋盘或快照所在棋盘指针。
+ * @param r 行号，调用者必须保证合法。
+ * @param c 列号，调用者必须保证合法。
+ * @return 一维数组中的下标 (size_t)r * matrix_get_cols(self) + c。
+ */
 static inline size_t position_to_index(const Matrix* self, PositionValueType r, PositionValueType c) {
-	return (size_t)r * self->cols + c;
+	return (size_t)r * matrix_get_cols(self) + c;
 }
 
  /**
@@ -14,7 +21,7 @@ static inline size_t position_to_index(const Matrix* self, PositionValueType r, 
   * @param self 待保存的棋盘，调用者需保证其非空且内部存储有效。
   * @param score 要保存到快照中的累计总分。
   * @return 保存成功返回 MatrixState 指针；任一内存分配失败返回 NULL。
-  * @note 二维棋盘按行优先展开为一维 CellValue 数组，调用者负责用
+  * @note 从扁平棋盘按行优先逐格复制到一维 CellValue 快照数组，调用者负责用
   *       matrix_state_destroy 释放返回的快照。失败时已分配内存均被清理。
   */
 MatrixState* matrix_state_save(const Matrix* self, ScoreType score) {
@@ -23,19 +30,19 @@ MatrixState* matrix_state_save(const Matrix* self, ScoreType score) {
 		return NULL;
 	}
 
-	state->data = (CellValue*)malloc(self->rows * self->cols * sizeof(CellValue));
+	state->data = (CellValue*)malloc(matrix_cell_count(self) * sizeof(CellValue));
 	if (state->data == NULL) {
 		free(state);
 		return NULL;
 	}
 
-	state->rows = self->rows;
-	state->cols = self->cols;
+	state->rows = matrix_get_rows(self);
+	state->cols = matrix_get_cols(self);
 	state->score = score;
 
 	//逐格读取，按行优先展开为一维存储
-	for (PositionValueType r = 0; r < self->rows; r++) {
-		for (PositionValueType c = 0; c < self->cols; c++) {
+	for (PositionValueType r = 0; r < matrix_get_rows(self); r++) {
+		for (PositionValueType c = 0; c < matrix_get_cols(self); c++) {
 			state->data[position_to_index(self,r,c)] = matrix_get_cell(self, r, c);
 		}
 	}
@@ -53,8 +60,8 @@ MatrixState* matrix_state_save(const Matrix* self, ScoreType score) {
  *       state->score 同步自己的累计得分。尺寸不一致时行为未定义。
  */
 void matrix_state_load(Matrix* self, const MatrixState* state) {
-	for (PositionValueType r = 0; r < self->rows; r++) {
-		for (PositionValueType c = 0; c < self->cols; c++) {
+	for (PositionValueType r = 0; r < matrix_get_rows(self); r++) {
+		for (PositionValueType c = 0; c < matrix_get_cols(self); c++) {
 			matrix_set_cell(self, r, c, state->data[position_to_index(self, r, c)]);
 		}
 	}

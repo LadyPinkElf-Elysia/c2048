@@ -13,8 +13,8 @@
 size_t get_empty_count(const Matrix* self) {
 	size_t empty_count = 0;
 
-	for (PositionValueType r = 0; r < self->rows; r++) {
-		for (PositionValueType c = 0; c < self->cols; c++) {
+	for (PositionValueType r = 0; r < matrix_get_rows(self); r++) {
+		for (PositionValueType c = 0; c < matrix_get_cols(self); c++) {
 			if (matrix_get_cell(self, r, c) == VALUE_EMPTY) {
 				empty_count += 1;
 			}
@@ -35,8 +35,8 @@ size_t get_empty_count(const Matrix* self) {
 bool gen_tile(Matrix* self, size_t idx, Tile cell_value) {
 	size_t empty_count = 0;
 
-	for (PositionValueType r = 0; r < self->rows; r++) {
-		for (PositionValueType c = 0; c < self->cols; c++) {
+	for (PositionValueType r = 0; r < matrix_get_rows(self); r++) {
+		for (PositionValueType c = 0; c < matrix_get_cols(self); c++) {
 			if (matrix_get_cell(self, r, c) == VALUE_EMPTY) {
 				if (empty_count == idx) {
 					matrix_set_cell(self, r, c, cell_value);

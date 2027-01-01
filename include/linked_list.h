@@ -37,7 +37,7 @@ typedef struct LinkedListNode {
  *       linked_list_destroy 释放所有普通节点和链表对象本身。
  *       节点的 data 由 destroy_data 回调释放；回调必须非空，并与 data 的实际类型匹配。
  */
-typedef struct {
+typedef struct LinkedList {
 	LinkedListNode sentinel; /**< 内嵌哨兵节点，空表时其 prev、next 都指向自己。 */
 	size_t length;           /**< 普通节点数量，不包含哨兵。 */
 	void (*destroy_data)(void* data); /**< 节点数据释放回调，必须非空。 */

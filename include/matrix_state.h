@@ -14,7 +14,7 @@
  * @note data 指向一段由快照函数拥有的连续内存，按行优先顺序保存各行幂次。
  *       快照的释放由 matrix_state_destroy 负责。
  */
-typedef struct {
+typedef struct MatrixState {
 	PositionValueType rows;    /**< 快照对应的棋盘行数。 */
 	PositionValueType cols;    /**< 快照对应的棋盘列数。 */
 	ScoreType score;           /**< 保存该快照时的累计总分。 */

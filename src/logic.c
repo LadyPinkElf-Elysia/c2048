@@ -13,7 +13,7 @@
   * @return 坐标在范围内返回 true，否则返回 false
   */
 static inline bool in_range(const Matrix* self, const Position* pos) {
-	return (pos->r >= 0 && pos->r < self->rows) && (pos->c >= 0 && pos->c < self->cols);
+	return (pos->r >= 0 && pos->r < matrix_get_rows(self)) && (pos->c >= 0 && pos->c < matrix_get_cols(self));
 }
 
 /**
@@ -111,9 +111,9 @@ static GroupResult move_group(Matrix* self, const Position* pos, const Direction
 static inline Position get_start_position(const Matrix* self, const Direction dir, PositionIndexType idx) {
 	switch (dir) {
 	case UP:    return (Position) { .r = 0, .c = idx };
-	case DOWN:  return (Position) { .r = (PositionIndexType)(self->rows - 1), .c = idx };
+	case DOWN:  return (Position) { .r = (PositionIndexType)(matrix_get_rows(self) - 1), .c = idx };
 	case LEFT:  return (Position) { .r = idx, .c = 0 };
-	case RIGHT: return (Position) { .r = idx, .c = (PositionIndexType)(self->cols - 1) };
+	case RIGHT: return (Position) { .r = idx, .c = (PositionIndexType)(matrix_get_cols(self) - 1) };
 	}
 }
 
@@ -129,7 +129,7 @@ MoveResult move_logic(Matrix* self, const Direction dir) {
 		.moved = false, .score = 0
 	};
 
-	PositionValueType limit = (dir == UP || dir == DOWN) ? self->cols : self->rows;
+	PositionValueType limit = (dir == UP || dir == DOWN) ? matrix_get_cols(self) : matrix_get_rows(self);
 
 	for (PositionValueType idx = 0;idx < limit;idx++) {
 		Position start_pos = get_start_position(self, dir, idx);

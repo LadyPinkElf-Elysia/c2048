@@ -18,7 +18,7 @@
  *       也不能在 history_destroy 之前由调用者单独销毁。
  *       current 应指向 list 中与当前棋盘对应的快照节点。
  */
-typedef struct{
+typedef struct History {
 	LinkedList* list;             /**< 管理所有历史快照节点的链表。 */
 	LinkedListNode* current;     /**< 指向当前棋盘对应的快照节点。 */
 	size_t capacity;             /**< 历史最多保留的快照数量。 */

@@ -1,2 +1,7 @@
-build/*
-build.bat
+build/
+c2048/c2048.c
+*.pyd
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/

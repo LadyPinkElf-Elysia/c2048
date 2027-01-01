@@ -21,10 +21,10 @@ typedef uint8_t PositionValueType;
 typedef uint8_t CellValue;
 
 /** @brief 移动得分和累计总分的无符号整数类型。 */
-typedef unsigned int ScoreType;
+typedef uint32_t ScoreType;
 
 /** 移动方向枚举 */
-typedef enum {
+typedef enum Direction {
 	/** 向上 */
 	UP, 
 	/** 向下 */
@@ -33,43 +33,43 @@ typedef enum {
 	LEFT, 
 	/** 向右 */
 	RIGHT
-}Direction;
+} Direction;
 
 /**
  * @brief 调用方生成新数字时可选择的两种格子幂次。
  * @note TILE_2 对应实际数字 2，TILE_4 对应实际数字 4。
  */
-typedef enum{
+typedef enum Tile {
 	/** 表示格子值为 2 */
 	TILE_2=1,
 	/** 表示格子值为 4 */
 	TILE_4=2
-}Tile;
+} Tile;
 
 /**
  * @brief 单步坐标增量。
  * @note 只允许使用 -1、0、1 三个枚举值，分别表示索引减一、不变、加一。
  */
-typedef enum {
+typedef enum DeltaStep {
 	DELTA_MINUS = -1,
 	DELTA_ZERO = 0,
 	DELTA_PLUS = 1
 }DeltaStep;
 
 /** @brief 一个移动方向对应的行、列扫描增量。 */
-typedef struct {
+typedef struct MoveDelta {
 	DeltaStep dr; /**< 行索引增量。 */
 	DeltaStep dc; /**< 列索引增量。 */
 }MoveDelta;
 
 /** 行列坐标，如(0,4)是第一行第四列，棋盘最大为16*16，对应就是r=15,c=15 */
-typedef struct {
+typedef struct Position {
 	PositionIndexType r;
 	PositionIndexType c;
 }Position;
 
 /** 格子对象，包含坐标和值（幂次）；当 v=0 时表示该格子的值为空 */
-typedef struct {
+typedef struct Cell{
 	Position pos;
 	CellValue v;
 } Cell;
@@ -79,7 +79,7 @@ typedef struct {
  * GroupResult 是每一组（单行或单列的移动结果）
  * MoveResult 是每一次移动
  */
-typedef struct {
+typedef struct Result{
 	bool moved;
 	ScoreType score;
 }GroupResult, MoveResult;

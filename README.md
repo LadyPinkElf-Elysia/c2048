@@ -38,10 +38,10 @@
 typedef uint8_t CellValue; /* 0 空，k 表示 2^k */
 ```
 
-还需要一个得分类型：
+还需要一个得分类型。总分和快照分数都使用固定宽度的 `uint32_t`：
 
 ```c
-typedef unsigned int ScoreType;
+typedef uint32_t ScoreType;
 ```
 
 棋盘有行列数，所以用 `uint8_t` 保存 dimensions：
@@ -58,30 +58,30 @@ typedef uint8_t PositionValueType;
 typedef struct {
     PositionValueType rows;
     PositionValueType cols;
-    CellValue** data;
+    CellValue* data;
 } Matrix;
 ```
 
-这里选择二维指针数组 `CellValue** data`：
+这里选择一块连续的一维数组 `CellValue* data`，按行优先保存所有格子：
 
-- `data[r]` 指向第 `r` 行。
-- `data[r][c]` 是该格的幂次值。
-- 棋盘创建后所有行和值都不再使用外部输入数组。
+- 第 `r` 行、第 `c` 列的格子位于 `data[r * cols + c]`。
+- 一维数组按“第 0 行全部列、第 1 行全部列、……”的顺序排列。
+- 整个棋盘只需要一次 `malloc` 分配数据区，也只需要一次 `free`。
+- 创建后所有值不再依赖外部输入数组。
 
 这个选择被封装在 `matrix` 模块内部，其他模块不直接访问 `data`。
 
 ### 1.3 为了让其他模块访问棋盘，需要这些函数
 
-其他模块不应该知道棋盘是二维指针还是一维数组。因此 `matrix` 必须提供：
+其他模块不应该知道棋盘内部的布局。因此 `matrix` 必须提供：
 
 | 需求 | 函数 | 目的 |
 |---|---|---|
-| 创建棋盘 | `matrix_create(rows, cols, data)` | 分配对象和所有行，支持指定初始数据或全空 |
-| 销毁棋盘 | `matrix_destroy(self)` | 按分配顺序释放所有行和对象 |
+| 创建棋盘 | `matrix_create(rows, cols, data)` | 分配对象和连续数据区，支持指定一维初始数据或全空 |
+| 销毁棋盘 | `matrix_destroy(self)` | 释放连续数据区和对象 |
 | 读取一格 | `matrix_get_cell(self, r, c)` | 返回该格的幂次 |
 | 写入一格 | `matrix_set_cell(self, r, c, value)` | 写入幂次 |
-| 分配一行 | `static create_row(cols, data)` | 把行分配和初始化细节从 `matrix_create` 中拆出来 |
-| 释放若干行 | `static free_rows(matrix, count)` | 创建失败回滚和完整销毁共用 |
+| 二维坐标转一维下标 | `static position_to_index` | 计算 `(size_t)r * cols + c`，供读写访问器共用 |
 
 ### 1.4 函数内部如何组织
 
@@ -89,57 +89,52 @@ typedef struct {
 flowchart TD
     CREATE["matrix_create(rows, cols, data)"]
     M1{"malloc Matrix?"}
-    M2{"malloc data 行指针数组?"}
-    ROW["create_row(cols, src)"]
-    OK1{"malloc 行成功?"}
-    INIT{"src != NULL?"}
-    COPY["memcpy 复制 cols 个幂次"]
+    M2{"malloc rows * cols 个 CellValue?"}
+    INIT{"data != NULL?"}
+    COPY["memcpy 复制 rows * cols 个幂次"]
     ZERO["memset 为 VALUE_EMPTY"]
     FAIL1["返回 NULL"]
     FAIL2["free(self) / 返回 NULL"]
-    FAIL3["free_rows(self->data, i)<br/>free(self->data)<br/>free(self) / 返回 NULL"]
     SUCCESS["返回 Matrix*"]
 
     CREATE --> M1
     M1 -->|"否"| FAIL1
     M1 -->|"是"| M2
     M2 -->|"否"| FAIL2
-    M2 -->|"是"| ROW --> OK1
-    OK1 -->|"否"| FAIL3
-    OK1 -->|"是"| INIT
-    INIT -->|"是"| COPY --> NEXT["保存 data[i]"]
-    INIT -->|"否"| ZERO --> NEXT
-    NEXT -->|"还有下一行"| ROW
-    NEXT -->|"全部行完成"| SUCCESS
+    M2 -->|"是"| INIT
+    INIT -->|"是"| COPY --> SUCCESS
+    INIT -->|"否"| ZERO --> SUCCESS
 
-    DESTROY["matrix_destroy(self)"] --> FR["free_rows(data, rows)"]
-    FR --> FA["free 每行"]
-    DESTROY --> FP["free(data 行指针数组)<br/>free(self)"]
-    GET["matrix_get_cell"] --> VALUE["返回 data[r][c]"]
-    SET["matrix_set_cell"] --> WRITE["data[r][c] = value"]
+    DESTROY["matrix_destroy(self)"] --> FP["free(self->data)<br/>free(self)"]
+    GET["matrix_get_cell(self,r,c)"] --> IDX["idx = (size_t)r * cols + c"]
+    IDX --> VALUE["返回 data[idx]"]
+    SET["matrix_set_cell(self,r,c,value)"] --> IDX2["idx = (size_t)r * cols + c"]
+    IDX2 --> WRITE["data[idx] = value"]
 ```
 
 `matrix_create` 的关键执行顺序：
 
 1. `malloc(Matrix)`，失败返回 `NULL`。
 2. 保存 `rows`、`cols`。
-3. `malloc` 行指针数组，失败时先 `free(self)`。
-4. 对每一行调用 `create_row`；如果第 `i` 行失败，调用 `free_rows(self->data, i)` 释放前面成功的行，再释放行指针数组和结构体。
-5. 每一行根据 `data` 是否为空选择 `memcpy` 或 `memset(VALUE_EMPTY)`。
+3. 计算 `count = (size_t)rows * cols`，一次性分配 `count` 个 `CellValue`，失败时先 `free(self)`。
+4. 根据 `data` 是否为空选择：
+   - 非空：`memcpy(self->data, data, count * sizeof(CellValue))` 深拷贝；
+   - 为空：`memset(self->data, VALUE_EMPTY, count * sizeof(CellValue))` 全部清空。
+5. 返回 `Matrix*`。
 
 细节：
 
 - `data == NULL` 时生成空棋盘。
-- `data != NULL` 时深拷贝输入；创建后外部修改原数组不影响棋盘。
+- `data != NULL` 时必须是按行优先排列的 `rows × cols` 个 `CellValue` 的一维数组；创建后外部修改原数组不影响棋盘。
 - 不检查行列合法性，调用前应满足 `1 <= rows, cols <= 16`。
-- `matrix_get_cell` 和 `matrix_set_cell` 不做坐标边界检查，直接访问 `data[r][c]`。
+- `matrix_get_cell` 和 `matrix_set_cell` 不做坐标边界检查；内部用 `position_to_index` 计算 `(size_t)r * cols + c`，访问连续数组 `data[idx]`。
 - 这一阶段使用的 `PositionValueType`、`CellValue`、`ScoreType` 最终放在 `include/types.h`，`VALUE_EMPTY` 放在常量模块。
 
 ### 1.5 对应文件
 
 ```text
 include/matrix.h   对外声明 Matrix、访问函数、生命周期函数
-src/matrix.c       实现创建、销毁、访问；create_row/free_rows 只在本文件使用
+src/matrix.c       实现创建、销毁、访问；position_to_index 只在本文件使用
 include/types.h    CellValue、PositionValueType、ScoreType 等共享类型
 include/constants.h、src/constants.c
                    VALUE_EMPTY、最大尺寸等共享常量
@@ -1145,7 +1140,7 @@ flowchart TD
     C --> H["free(LinkedList)"]
     B --> I["free(History)"]
     A --> J["matrix_destroy(game->matrix)"]
-    J --> K["free_rows → free 每行 → free 行指针数组 → free Matrix"]
+    J --> K["free(Matrix.data) → free(Matrix)"]
     A --> L["free(GameContext)"]
 ```
 
@@ -1159,7 +1154,7 @@ flowchart TD
 flowchart TB
     G["GameContext<br/>game_create / game_destroy"]
     M["Matrix<br/>matrix_create / matrix_destroy"]
-    MD["Matrix.data<br/>逐行 CellValue"]
+    MD["Matrix.data<br/>一维连续 CellValue，按 r*cols+c 访问"]
     H["History<br/>history_create / history_destroy"]
     L["LinkedList<br/>linked_list_create / linked_list_destroy"]
     N["LinkedListNode<br/>普通快照节点"]
@@ -1181,7 +1176,7 @@ flowchart TB
 - `LinkedList` 拥有所有普通节点；链表节点删除时用 `destroy_data` 回调释放业务数据。
 - 普通节点的 `data` 是 `MatrixState*`；历史链表的回调是 `destroy_state`。
 - `MatrixState` 拥有 `data`；`matrix_state_destroy` 先释放 `data`，再释放结构体。
-- `Matrix` 拥有行指针数组和各行；`matrix_destroy` 释放它们。
+- `Matrix` 拥有一块连续的 `CellValue` 数据区；`matrix_destroy` 先 `free(data)`，再释放 `Matrix` 对象。
 - `current` 只借用已有节点，不拥有节点，不负责释放。
 
 ---
@@ -1540,7 +1535,7 @@ build\lib2048.a     （DLL 的导入库）
 ```text
 GameContext*        c_void_p
 CellValue            c_uint8
-ScoreType            c_uint
+ScoreType            c_uint32
 size_t               c_size_t
 Direction / Tile     c_int
 GameTransactionResult c_int（可再转换为 Python IntEnum）
@@ -1600,9 +1595,11 @@ tile.h / tile.c
 
 matrix.h / matrix.c
   职责：棋盘存储和访问
-  matrix_create → create_row；失败 → free_rows
-  matrix_destroy → free_rows → free 行指针数组/对象
-  matrix_get_cell / matrix_set_cell 直接访问 data[r][c]
+  matrix_create → malloc(count) → memcpy 或 memset
+       alloc 失败 → free(self) 返回 NULL
+  matrix_destroy → free(self->data) → free(self)
+  position_to_index → (size_t)r * cols + c
+  matrix_get_cell / matrix_set_cell → data[r*cols+c]
 ```
 
 整份代码的组织原则就是：**从功能需求确定模块职责，再从模块职责确定公开函数，把可复用的细节下沉为 `static` 辅助函数；跨模块时只沿依赖方向调用更低层的公开函数。**

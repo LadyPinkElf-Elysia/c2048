@@ -17,7 +17,7 @@
  * @brief 包含回滚处理的游戏事务结果。
  * @note game_record 和 game_place_tile 在失败时会尝试回滚到 current 快照。
  */
-typedef enum {
+typedef enum GameTransactionResult {
 	/** 事务成功。 */
 	GAME_TRANSACTION_SUCCESS,      
 	/** 事务失败，但已成功回滚。 */
@@ -31,7 +31,7 @@ typedef enum {
  * @note matrix 和 history 都由 game_create 创建，并由 game_destroy 统一释放。
  *       score 是当前棋盘对应的累计总分，会在移动、撤销和重做时同步维护。
  */
-typedef struct {
+typedef struct GameContext {
 	Matrix* matrix;       /**< 当前棋盘对象。 */
 	History* history;     /**< 当前历史对象，拥有保存快照的链表。 */
 	ScoreType score;      /**< 当前累计总分。 */
