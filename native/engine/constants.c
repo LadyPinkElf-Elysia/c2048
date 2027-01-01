@@ -3,7 +3,7 @@
  * @brief 棋盘模块共享的只读常量定义。
  */
 
-#include "../include/constants.h"
+#include "../api/constants.h"
 
 /** 从移动方向所指最尾端沿着移动方向相反方向移动的增量 */
 const MoveDelta ReverseDeltas[] = {

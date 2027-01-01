@@ -128,15 +128,15 @@ flowchart TD
 - `data != NULL` 时必须是按行优先排列的 `rows × cols` 个 `CellValue` 的一维数组；创建后外部修改原数组不影响棋盘。
 - 不检查行列合法性，调用前应满足 `1 <= rows, cols <= 16`。
 - `matrix_get_cell` 和 `matrix_set_cell` 不做坐标边界检查；内部用 `position_to_index` 计算 `(size_t)r * cols + c`，访问连续数组 `data[idx]`。
-- 这一阶段使用的 `PositionValueType`、`CellValue`、`ScoreType` 最终放在 `include/types.h`，`VALUE_EMPTY` 放在常量模块。
+- 这一阶段使用的 `PositionValueType`、`CellValue`、`ScoreType` 最终放在 `native/api/types.h`，`VALUE_EMPTY` 放在常量模块。
 
 ### 1.5 对应文件
 
 ```text
-include/matrix.h   对外声明 Matrix、访问函数、生命周期函数
-src/matrix.c       实现创建、销毁、访问；position_to_index 只在本文件使用
-include/types.h    CellValue、PositionValueType、ScoreType 等共享类型
-include/constants.h、src/constants.c
+native/api/matrix.h   对外声明 Matrix、访问函数、生命周期函数
+native/engine/matrix.c       实现创建、销毁、访问；position_to_index 只在本文件使用
+native/api/types.h    CellValue、PositionValueType、ScoreType 等共享类型
+native/api/constants.h、native/engine/constants.c
                    VALUE_EMPTY、最大尺寸等共享常量
 ```
 
@@ -321,10 +321,10 @@ flowchart TD
 ### 2.7 这一阶段的文件
 
 ```text
-include/logic.h     只公开 move_logic
-src/logic.c         实现移动，内部含四个 static 辅助函数
-include/types.h     增加 Direction、MoveResult、Position 等
-include/constants.h、src/constants.c
+native/api/logic.h     只公开 move_logic
+native/engine/logic.c         实现移动，内部含四个 static 辅助函数
+native/api/types.h     增加 Direction、MoveResult、Position 等
+native/api/constants.h、native/engine/constants.c
                     增加 ReverseDeltas、SCORE_BASE
 ```
 
@@ -405,8 +405,8 @@ flowchart TD
 对应文件：
 
 ```text
-include/tile.h
-src/tile.c
+native/api/tile.h
+native/engine/tile.c
 ```
 
 ---
@@ -493,8 +493,8 @@ flowchart TD
 对应文件：
 
 ```text
-include/matrix_state.h
-src/matrix_state.c
+native/api/matrix_state.h
+native/engine/matrix_state.c
 ```
 
 ---
@@ -650,8 +650,8 @@ stateDiagram-v2
 对应文件：
 
 ```text
-include/linked_list.h
-src/linked_list.c
+native/api/linked_list.h
+native/engine/linked_list.c
 ```
 
 链表不依赖 `Matrix`、`MatrixState` 或 `History`；它是可独立复用的通用容器。
@@ -802,8 +802,8 @@ history_redo(history, matrix):
 对应文件：
 
 ```text
-include/history.h
-src/history.c
+native/api/history.h
+native/engine/history.c
 ```
 
 ---
@@ -1038,8 +1038,8 @@ game_redo(game):
 对应文件：
 
 ```text
-include/game.h
-src/game.c
+native/api/game.h
+native/engine/game.c
 ```
 
 ---

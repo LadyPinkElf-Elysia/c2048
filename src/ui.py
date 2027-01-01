@@ -1,0 +1,135 @@
+import sys
+import tomllib
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+for path in (HERE, ROOT):
+    if str(path) not in sys.path:
+        sys.path.insert(0, str(path))
+
+import pygame
+
+from c2048 import Direction
+from game import Game
+
+
+WINDOW_WIDTH = 560
+MARGIN = 24
+GAP = 12
+HEADER_HEIGHT = 132
+
+DIRECTION_KEYS = {
+    pygame.K_UP: Direction.UP,
+    pygame.K_w: Direction.UP,
+    pygame.K_DOWN: Direction.DOWN,
+    pygame.K_s: Direction.DOWN,
+    pygame.K_LEFT: Direction.LEFT,
+    pygame.K_a: Direction.LEFT,
+    pygame.K_RIGHT: Direction.RIGHT,
+    pygame.K_d: Direction.RIGHT,
+}
+
+
+def load_config() -> dict:
+    with (HERE / "ui.toml").open("rb") as file:
+        config = tomllib.load(file)
+
+    for name, value in config["colors"].items():
+        config["colors"][name] = pygame.Color(*value)
+    for name, value in config["tilecolors"].items():
+        config["tilecolors"][name] = pygame.Color(*value)
+
+    return config
+
+
+def draw(screen: pygame.Surface, game: Game, config: dict, fonts) -> None:
+    text = config["text"]
+    colors = config["colors"]
+    tilecolors = config["tilecolors"]
+    title_font, label_font, score_font, tile_font = fonts
+
+    board_width = WINDOW_WIDTH - 2 * MARGIN
+    cell_size = (board_width - GAP * (game.cols + 1)) // game.cols
+    board_height = GAP * (game.rows + 1) + cell_size * game.rows
+
+    screen.fill(colors["background"])
+
+    title = title_font.render(text["title"], True, colors["text"])
+    screen.blit(title, (MARGIN, 20))
+
+    target = label_font.render(f'{text["target"]}：{game.target}', True, colors["text"])
+    screen.blit(target, (MARGIN, 100))
+
+    score = score_font.render(f'{text["score"]}：{game.score}', True, colors["text"])
+    score_rect = score.get_rect(topright=(WINDOW_WIDTH - MARGIN, 36))
+    screen.blit(score, score_rect)
+
+    board_rect = pygame.Rect(MARGIN, HEADER_HEIGHT, board_width, board_height)
+    pygame.draw.rect(screen, colors["board"], board_rect, border_radius=12)
+
+    for r in range(game.rows):
+        for c in range(game.cols):
+            x = MARGIN + GAP + c * (cell_size + GAP)
+            y = HEADER_HEIGHT + GAP + r * (cell_size + GAP)
+            cell_rect = pygame.Rect(x, y, cell_size, cell_size)
+            value = game[r, c]
+
+            if value == 0:
+                color = colors["empty"]
+            else:
+                color = tilecolors.get(str(value), colors["darktile"])
+            pygame.draw.rect(screen, color, cell_rect, border_radius=8)
+
+            if value != 0:
+                if value <= 4:
+                    text_color = colors["text"]
+                else:
+                    text_color = colors["lighttext"]
+                value_text = tile_font.render(str(value), True, text_color)
+                value_rect = value_text.get_rect(center=cell_rect.center)
+                screen.blit(value_text, value_rect)
+
+
+def main() -> None:
+    pygame.init()
+    config = load_config()
+    game = Game()
+
+    board_width = WINDOW_WIDTH - 2 * MARGIN
+    cell_size = (board_width - GAP * (game.cols + 1)) // game.cols
+    board_height = GAP * (game.rows + 1) + cell_size * game.rows
+    window_height = HEADER_HEIGHT + board_height + MARGIN
+
+    screen = pygame.display.set_mode((WINDOW_WIDTH, window_height))
+    pygame.display.set_caption(config["text"]["title"])
+    clock = pygame.time.Clock()
+
+    font_name = config["font"]["name"]
+    fonts = (
+        pygame.font.SysFont(font_name, 72, bold=True),
+        pygame.font.SysFont(font_name, 18, bold=True),
+        pygame.font.SysFont(font_name, 36, bold=True),
+        pygame.font.SysFont(font_name, 44, bold=True),
+    )
+
+    running = True
+    while running:
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                running = False
+            elif event.type == pygame.KEYDOWN:
+                direction = DIRECTION_KEYS.get(event.key)
+                if direction is not None:
+                    game.move(direction)
+
+        draw(screen, game, config, fonts)
+        pygame.display.flip()
+        clock.tick(60)
+
+    game.close()
+    pygame.quit()
+
+
+if __name__ == "__main__":
+    main()

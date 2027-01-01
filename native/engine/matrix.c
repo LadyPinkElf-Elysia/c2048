@@ -3,7 +3,7 @@
  * @brief Matrix 对象及其一维连续数据区的创建、访问和销毁。
  */
 
-#include "../include/matrix.h"
+#include "../api/matrix.h"
 
 PositionValueType matrix_get_rows(const Matrix* self) {
 	return self->rows;
@@ -98,5 +98,4 @@ CellValue matrix_get_cell(const Matrix* self, PositionValueType r, PositionValue
 void matrix_set_cell(Matrix* self, PositionValueType r, PositionValueType c, CellValue value) {
 	self->data[position_to_index(self, r, c)] = value;
 }
-
 

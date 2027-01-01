@@ -1,4 +1,4 @@
-#include "../include/matrix_state.h"
+#include "../api/matrix_state.h"
 
 /**
  * @file matrix_state.c

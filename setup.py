@@ -3,20 +3,20 @@ from Cython.Build import cythonize
 
 sources = [
     "c2048/c2048.pyx",
-    "src/constants.c",
-    "src/linked_list.c",
-    "src/matrix_state.c",
-    "src/history.c",
-    "src/tile.c",
-    "src/logic.c",
-    "src/matrix.c",
-    "src/game.c",
+    "native/engine/constants.c",
+    "native/engine/linked_list.c",
+    "native/engine/matrix_state.c",
+    "native/engine/history.c",
+    "native/engine/tile.c",
+    "native/engine/logic.c",
+    "native/engine/matrix.c",
+    "native/engine/game.c",
 ]
 
 extension = Extension(
     "c2048.c2048",
     sources=sources,
-    include_dirs=["include"],
+    include_dirs=["native/api"],
 )
 
 setup(

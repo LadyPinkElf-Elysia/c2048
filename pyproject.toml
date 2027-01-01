@@ -1,0 +1,20 @@
+[project]
+name = "c2048"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "LadyPinkElf-Elysia", email = "3173382688@qq.com" }
+]
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.uv]
+package = false
+
+[dependency-groups]
+dev = [
+    "cython>=3.3.2",
+    "setuptools>=84.2.1",
+    "wheel>=0.48.0",
+]

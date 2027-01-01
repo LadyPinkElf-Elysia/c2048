@@ -4,7 +4,7 @@ from libc.stddef cimport size_t
 from libc.stdint cimport int8_t, uint8_t, uint32_t
 
 
-cdef extern from "../include/game.h" nogil:
+cdef extern from "../native/api/game.h" nogil:
     ctypedef int8_t PositionIndexType
     ctypedef uint8_t PositionValueType
     ctypedef uint8_t CellValue
@@ -49,6 +49,6 @@ cdef extern from "../include/game.h" nogil:
     bint game_redo(GameContext* game)
 
 
-cdef extern from "../include/constants.h" nogil:
+cdef extern from "../native/api/constants.h" nogil:
     const PositionValueType MAX_ROWS
     const PositionValueType MAX_COLS

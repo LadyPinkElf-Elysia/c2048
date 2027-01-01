@@ -20,14 +20,14 @@ cdef int value_to_exponent(value) except -1:
     return exponent
 
 
-cdef class Game:
+cdef class C2048Engine:
     """GameContext* 的 Python 对象包装，方法一一对应 C API。"""
 
     cdef GameContext* _ctx
     cdef readonly PositionValueType rows
     cdef readonly PositionValueType cols
 
-    def __cinit__(self, int rows=4, int cols=4, size_t capacity=20)->None:
+    def __cinit__(self, int rows=4, int cols=4, size_t capacity=20, *args, **kwargs)->None:
         if not (1 <= rows <= MAX_ROWS):
             raise ValueError(f"行数必须在 1 到 {MAX_ROWS} 之间")
         if not (1 <= cols <= MAX_COLS):
@@ -55,7 +55,7 @@ cdef class Game:
             game_destroy(self._ctx)
             self._ctx = NULL
 
-    def __enter__(self) -> Game:
+    def __enter__(self) -> C2048Engine:
         return self
 
     def __exit__(self, exc_type, exc_value, traceback) -> None:
@@ -95,14 +95,9 @@ cdef class Game:
         """保存当前棋盘和累计总分，返回 GameTransactionResult。"""
         return game_record(self._get_ctx())
 
-    def place_tile(self, size_t idx, value) -> GameTransactionResult:
-        """在第 idx 个空格放入实际数字；值必须对应当前有效的 Tile 枚举值。"""
-        cdef int exponent = value_to_exponent(value)
-        try:
-            Tile(exponent)
-        except ValueError:
-            raise ValueError("新数字不是有效的 Tile 枚举值")
-        return game_place_tile(self._get_ctx(), idx, <Tile>exponent)
+    def place_tile(self, size_t idx, Tile value) -> GameTransactionResult:
+        """在第 idx 个空格放入 Tile 枚举。"""
+        return game_place_tile(self._get_ctx(), idx, value)
 
     def undo(self) -> bool:
         return bool(game_undo(self._get_ctx()))
@@ -112,7 +107,7 @@ cdef class Game:
 
 
 class Cell:
-    def __init__(self, Game game, int r, int c) -> None:
+    def __init__(self, C2048Engine game, int r, int c) -> None:
         if not (0 <= r < game.rows and 0 <= c < game.cols):
             raise IndexError("格子位置超出范围")
 
@@ -122,7 +117,7 @@ class Cell:
 
     @property
     def value(self) -> int:
-        cdef Game game = <Game>self.game
+        cdef C2048Engine game = <C2048Engine>self.game
         cdef int r = self.r
         cdef int c = self.c
 
@@ -133,7 +128,7 @@ class Cell:
 
     @value.setter
     def value(self, value) -> None:
-        cdef Game game = <Game>self.game
+        cdef C2048Engine game = <C2048Engine>self.game
         cdef int r = self.r
         cdef int c = self.c
         cdef int exponent
@@ -150,5 +145,5 @@ __all__ = [
     "Direction",
     "Tile",
     "GameTransactionResult",
-    "Game",
+    "C2048Engine",
 ]
