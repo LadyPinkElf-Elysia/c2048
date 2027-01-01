@@ -100,9 +100,12 @@ void linked_list_destroy_node(LinkedList* list, LinkedListNode* node) {
  */
 void linked_list_link(LinkedList* list, LinkedListNode* prev_node, LinkedListNode* node, LinkedListNode* next_node) {
 	//挂载节点
+
+	//先让节点和两个相邻节点链接
 	node->prev = prev_node;
 	node->next = next_node;
 
+	//再改变原来相邻节点的链接关系
 	prev_node->next = node;
 	next_node->prev = node;
 
@@ -121,10 +124,13 @@ void linked_list_link(LinkedList* list, LinkedListNode* prev_node, LinkedListNod
  *       不能再次对同一节点调用 unlink，因为其 prev、next 已经是 NULL。
  */
 void linked_list_unlink(LinkedList* list, LinkedListNode* node){
-	//卸载节点
+	//卸载节点，和挂载的顺序相反
+
+	//先改变被卸载节点的前驱和后继的链接关系
 	(node->prev)->next = node->next;
 	(node->next)->prev = node->prev;
 
+	//再断开卸载节点的链接
 	node->prev=NULL;
 	node->next=NULL;
 

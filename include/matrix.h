@@ -14,10 +14,10 @@
 typedef struct {
 	PositionValueType rows;          /**< 棋盘行数。 */
 	PositionValueType cols;          /**< 棋盘列数。 */
-	CellValue** data;              /**< 按行分配的二维格子值数组。 */
+	CellValue* data;              /**< 按行分配的二维格子值数组。 */
 }Matrix;
 
-Matrix* matrix_create(PositionValueType rows, PositionValueType cols, const CellValue data[rows][cols]);
+Matrix* matrix_create(PositionValueType rows, PositionValueType cols, const CellValue* data);
 void matrix_destroy(Matrix* self);
 
 CellValue matrix_get_cell(const Matrix* self, PositionValueType r, PositionValueType c);

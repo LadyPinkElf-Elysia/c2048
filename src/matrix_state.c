@@ -5,6 +5,10 @@
  * @brief 棋盘快照的保存、恢复和销毁实现。
  */
 
+static inline size_t position_to_index(const Matrix* self, PositionValueType r, PositionValueType c) {
+	return (size_t)r * self->cols + c;
+}
+
  /**
   * @brief 深拷贝棋盘数据及指定总分，生成一份独立快照。
   * @param self 待保存的棋盘，调用者需保证其非空且内部存储有效。
@@ -32,8 +36,7 @@ MatrixState* matrix_state_save(const Matrix* self, ScoreType score) {
 	//逐格读取，按行优先展开为一维存储
 	for (PositionValueType r = 0; r < self->rows; r++) {
 		for (PositionValueType c = 0; c < self->cols; c++) {
-			size_t idx = (size_t)r * self->cols + c;
-			state->data[idx] = matrix_get_cell(self, r, c);
+			state->data[position_to_index(self,r,c)] = matrix_get_cell(self, r, c);
 		}
 	}
 
@@ -52,8 +55,7 @@ MatrixState* matrix_state_save(const Matrix* self, ScoreType score) {
 void matrix_state_load(Matrix* self, const MatrixState* state) {
 	for (PositionValueType r = 0; r < self->rows; r++) {
 		for (PositionValueType c = 0; c < self->cols; c++) {
-			size_t idx = (size_t)r * self->cols + c;
-			matrix_set_cell(self, r, c, state->data[idx]);
+			matrix_set_cell(self, r, c, state->data[position_to_index(self, r, c)]);
 		}
 	}
 }
