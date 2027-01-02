@@ -5,18 +5,6 @@
 
 #include "../api/matrix.h"
 
-PositionValueType matrix_get_rows(const Matrix* self) {
-	return self->rows;
-}
-
-PositionValueType matrix_get_cols(const Matrix* self) {
-	return self->cols;
-}
-
-size_t matrix_cell_count(const Matrix* self) {
-	return (size_t)self->rows * self->cols;
-}
-
 /**
  * @brief 创建并初始化一个棋盘对象。
  * @param rows 行数，调用者必须保证在 1～MAX_ROWS 之间。
@@ -64,17 +52,6 @@ Matrix* matrix_create(PositionValueType rows, PositionValueType cols, const Cell
 void matrix_destroy(Matrix* self) {
 	free(self->data);
 	free(self);
-}
-
-/**
- * @brief 将二维行列坐标转换成行优先的一维下标。
- * @param self 有效棋盘指针。
- * @param r 行号，调用者必须保证合法。
- * @param c 列号，调用者必须保证合法。
- * @return 一维连续数组中的下标 (size_t)r * self->cols + c。
- */
-static inline size_t position_to_index(const Matrix* self, PositionValueType r, PositionValueType c) {
-	return (size_t)r * self->cols + c;
 }
 
 /**

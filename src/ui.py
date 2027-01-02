@@ -1,17 +1,17 @@
+import os
 import sys
 import tomllib
+import pygame
 from pathlib import Path
+from c2048 import Direction
+from game import Game
+
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 for path in (HERE, ROOT):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
-
-import pygame
-
-from c2048 import Direction
-from game import Game
 
 
 WINDOW_WIDTH = 560
@@ -21,14 +21,35 @@ HEADER_HEIGHT = 132
 
 DIRECTION_KEYS = {
     pygame.K_UP: Direction.UP,
-    pygame.K_w: Direction.UP,
     pygame.K_DOWN: Direction.DOWN,
-    pygame.K_s: Direction.DOWN,
     pygame.K_LEFT: Direction.LEFT,
-    pygame.K_a: Direction.LEFT,
     pygame.K_RIGHT: Direction.RIGHT,
-    pygame.K_d: Direction.RIGHT,
 }
+
+# pygame 2.6.1's SysFont fails when a Windows font registry key contains a
+# non-string value (for example, an application's timestamp entry).
+FALLBACK_FONTS = {
+    "microsoftyahei": ("msyh.ttc", "msyhbd.ttc"),
+    "microsoftyaheiui": ("msyh.ttc", "msyhbd.ttc"),
+}
+
+
+def load_font(name: str, size: int, *, bold: bool = False) -> pygame.font.Font:
+    try:
+        return pygame.font.SysFont(name, size, bold=bold)
+    except TypeError:
+        simple_name = "".join(char.lower() for char in name if char.isalnum())
+        files = FALLBACK_FONTS.get(simple_name)
+        if files is not None:
+            fonts_dir = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
+            for filename in files[1 if bold else 0:]:
+                font_path = fonts_dir / filename
+                if font_path.is_file():
+                    return pygame.font.Font(str(font_path), size)
+
+        font = pygame.font.Font(None, size)
+        font.set_bold(bold)
+        return font
 
 
 def load_config() -> dict:
@@ -91,45 +112,3 @@ def draw(screen: pygame.Surface, game: Game, config: dict, fonts) -> None:
                 screen.blit(value_text, value_rect)
 
 
-def main() -> None:
-    pygame.init()
-    config = load_config()
-    game = Game()
-
-    board_width = WINDOW_WIDTH - 2 * MARGIN
-    cell_size = (board_width - GAP * (game.cols + 1)) // game.cols
-    board_height = GAP * (game.rows + 1) + cell_size * game.rows
-    window_height = HEADER_HEIGHT + board_height + MARGIN
-
-    screen = pygame.display.set_mode((WINDOW_WIDTH, window_height))
-    pygame.display.set_caption(config["text"]["title"])
-    clock = pygame.time.Clock()
-
-    font_name = config["font"]["name"]
-    fonts = (
-        pygame.font.SysFont(font_name, 72, bold=True),
-        pygame.font.SysFont(font_name, 18, bold=True),
-        pygame.font.SysFont(font_name, 36, bold=True),
-        pygame.font.SysFont(font_name, 44, bold=True),
-    )
-
-    running = True
-    while running:
-        for event in pygame.event.get():
-            if event.type == pygame.QUIT:
-                running = False
-            elif event.type == pygame.KEYDOWN:
-                direction = DIRECTION_KEYS.get(event.key)
-                if direction is not None:
-                    game.move(direction)
-
-        draw(screen, game, config, fonts)
-        pygame.display.flip()
-        clock.tick(60)
-
-    game.close()
-    pygame.quit()
-
-
-if __name__ == "__main__":
-    main()

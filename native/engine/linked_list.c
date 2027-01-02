@@ -6,51 +6,6 @@
  */
 
 /**
- * @brief 返回链表内嵌哨兵节点的地址。
- * @param list 非空且已初始化的链表指针。
- * @return 指向 list->sentinel 的指针；该节点也可以作为头尾插入的锚点。
- */
-LinkedListNode* linked_list_sentinel(LinkedList* list) {
-	return &(list->sentinel);
-}
-
-/**
- * @brief 返回链表中普通节点的数量。
- * @param list 非空且已初始化的链表指针。
- * @return 不包含哨兵的节点数量。
- */
-size_t linked_list_length(const LinkedList* list) {
-	return list->length;
-}
-
-/**
- * @brief 判断链表是否为空。
- * @param list 非空且已初始化的链表指针。
- * @return 普通节点数量为 0 返回 true，否则返回 false。
- */
-bool linked_list_is_empty(const LinkedList* list) {
-	return list->length == 0;
-}
-
-/**
- * @brief 返回链表首节点。
- * @param list 非空且已初始化的链表指针。
- * @return 首节点指针；空表时返回哨兵。
- */
-LinkedListNode* linked_list_head(LinkedList* list){
-	return list->sentinel.next;
-}
-
-/**
- * @brief 返回链表尾节点。
- * @param list 非空且已初始化的链表指针。
- * @return 尾节点指针；空表时返回哨兵。
- */
-LinkedListNode* linked_list_tail(LinkedList* list) {
-	return list->sentinel.prev;
-}
-
-/**
  * @brief 分配一个尚未挂载的普通节点。
  * @param data 节点要保存的数据指针，可以为 NULL；链表不会复制该数据。
  * @return 分配成功返回新节点，分配失败返回 NULL。
@@ -151,6 +106,26 @@ void linked_list_remove(LinkedList* list, LinkedListNode* node) {
 	linked_list_destroy_node(list, node);
 }
 
+void linked_list_remove_range(LinkedList* list,LinkedListNode* start,LinkedListNode* stop){
+	if (start == stop) {
+        return;
+    }
+
+    LinkedListNode* before = start->prev;
+    before->next = stop;
+    stop->prev = before;
+
+    LinkedListNode* node = start;
+    while (node != stop) {
+        LinkedListNode* next = node->next;
+        node->prev = NULL;
+        node->next = NULL;
+        linked_list_destroy_node(list, node);
+        list->length--;
+        node = next;
+    }
+}
+
 /**
  * @brief 将链表哨兵复位为空表状态，不释放已有普通节点，也不修改 destroy_data。
  * @param list 非空且尚未挂载节点的待初始化链表。
@@ -219,7 +194,7 @@ void linked_list_destroy(LinkedList* list) {
  * @note 等价于以哨兵为锚点调用 linked_list_insert_before。
  */
 void linked_list_push_back(LinkedList* list, LinkedListNode* back_node) {
-	linked_list_insert_before(list, linked_list_sentinel(list), back_node);
+	linked_list_link(list, linked_list_tail(list), back_node, linked_list_sentinel(list));
 }
 
 /**
@@ -230,7 +205,7 @@ void linked_list_push_back(LinkedList* list, LinkedListNode* back_node) {
  * @note 等价于以哨兵为锚点调用 linked_list_insert_after。
  */
 void linked_list_push_front(LinkedList* list, LinkedListNode* front_node) {
-	linked_list_insert_after(list, linked_list_sentinel(list), front_node);
+	linked_list_link(list, linked_list_sentinel(list), front_node, linked_list_head(list));
 }
 
 /**

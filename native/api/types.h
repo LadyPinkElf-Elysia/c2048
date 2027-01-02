@@ -57,19 +57,19 @@ typedef enum DeltaStep {
 }DeltaStep;
 
 /** @brief 一个移动方向对应的行、列扫描增量。 */
-typedef struct MoveDelta {
+typedef struct {
 	DeltaStep dr; /**< 行索引增量。 */
 	DeltaStep dc; /**< 列索引增量。 */
 }MoveDelta;
 
 /** 行列坐标，如(0,4)是第一行第四列，棋盘最大为16*16，对应就是r=15,c=15 */
-typedef struct Position {
+typedef struct {
 	PositionIndexType r;
 	PositionIndexType c;
 }Position;
 
 /** 格子对象，包含坐标和值（幂次）；当 v=0 时表示该格子的值为空 */
-typedef struct Cell{
+typedef struct {
 	Position pos;
 	CellValue v;
 } Cell;
@@ -79,7 +79,7 @@ typedef struct Cell{
  * GroupResult 是每一组（单行或单列的移动结果）
  * MoveResult 是每一次移动
  */
-typedef struct Result{
+typedef struct {
 	bool moved;
 	ScoreType score;
 }GroupResult, MoveResult;

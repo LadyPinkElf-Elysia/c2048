@@ -18,25 +18,33 @@
  *       也不能在 history_destroy 之前由调用者单独销毁。
  *       current 应指向 list 中与当前棋盘对应的快照节点。
  */
-typedef struct History {
-	LinkedList* list;             /**< 管理所有历史快照节点的链表。 */
-	LinkedListNode* current;     /**< 指向当前棋盘对应的快照节点。 */
-	size_t capacity;             /**< 历史最多保留的快照数量。 */
-}History;
+typedef struct
+{
+	LinkedList *list;		 /**< 管理所有历史快照节点的链表。 */
+	LinkedListNode *current; /**< 指向当前棋盘对应的快照节点。 */
+	size_t capacity;		 /**< 历史最多保留的快照数量。 */
+} History;
 
-MatrixState* history_current_state(History* history);
-ScoreType history_current_state_score(History* history);
+static inline MatrixState *history_current_state(History *history)
+{
+	return (MatrixState *)linked_list_data(history->current);
+}
 
-History* history_create(LinkedList* list, size_t capacity);
-void history_destroy(History* history);
+static inline ScoreType history_current_state_score(History *history)
+{
+	return history_current_state(history)->score;
+}
 
-bool history_can_undo(const History* history);
-bool history_can_redo(const History* history);
+History *history_create(LinkedList *list, size_t capacity);
+void history_destroy(History *history);
 
-bool history_reload(History* history, Matrix* matrix);
-bool history_record(History* history, Matrix* matrix, ScoreType score);
+bool history_can_undo(const History *history);
+bool history_can_redo(const History *history);
 
-void history_undo(History* history, Matrix* matrix);
-void history_redo(History* history, Matrix* matrix);
+bool history_reload(History *history, Matrix *matrix);
+bool history_record(History *history, Matrix *matrix, ScoreType score);
 
-#endif //HISTORY_H
+void history_undo(History *history, Matrix *matrix);
+void history_redo(History *history, Matrix *matrix);
+
+#endif // HISTORY_H

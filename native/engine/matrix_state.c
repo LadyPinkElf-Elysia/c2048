@@ -5,17 +5,6 @@
  * @brief 棋盘快照的保存、恢复和销毁实现。
  */
 
-/**
- * @brief 将棋盘行列坐标转换成行优先的一维下标。
- * @param self 提供 cols 的棋盘或快照所在棋盘指针。
- * @param r 行号，调用者必须保证合法。
- * @param c 列号，调用者必须保证合法。
- * @return 一维数组中的下标 (size_t)r * matrix_get_cols(self) + c。
- */
-static inline size_t position_to_index(const Matrix* self, PositionValueType r, PositionValueType c) {
-	return (size_t)r * matrix_get_cols(self) + c;
-}
-
  /**
   * @brief 深拷贝棋盘数据及指定总分，生成一份独立快照。
   * @param self 待保存的棋盘，调用者需保证其非空且内部存储有效。

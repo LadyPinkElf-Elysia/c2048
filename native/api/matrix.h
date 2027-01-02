@@ -11,16 +11,27 @@
  *       data 是 matrix 模块的内部存储，其他模块应通过矩阵访问器读写格子，
  *       避免依赖具体的二维或一维布局。
  */
-typedef struct Matrix {
+typedef struct {
 	PositionValueType rows;          /**< 棋盘行数。 */
 	PositionValueType cols;          /**< 棋盘列数。 */
 	CellValue* data;              /**< 按行优先连续存储的一维格子值数组。 */
 }Matrix;
 
-PositionValueType matrix_get_rows(const Matrix* self);
-PositionValueType matrix_get_cols(const Matrix* self);
+static inline PositionValueType matrix_get_rows(const Matrix* self) {
+	return self->rows;
+}
 
-size_t matrix_cell_count(const Matrix* self);
+static inline PositionValueType matrix_get_cols(const Matrix* self) {
+	return self->cols;
+}
+
+static inline size_t matrix_cell_count(const Matrix* self) {
+	return (size_t)self->rows * self->cols;
+}
+
+static inline size_t position_to_index(const Matrix* self, PositionValueType r, PositionValueType c) {
+	return (size_t)r * self->cols + c;
+}
 
 Matrix* matrix_create(PositionValueType rows, PositionValueType cols, const CellValue* data);
 void matrix_destroy(Matrix* self);

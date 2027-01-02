@@ -31,7 +31,7 @@ typedef enum GameTransactionResult {
  * @note matrix 和 history 都由 game_create 创建，并由 game_destroy 统一释放。
  *       score 是当前棋盘对应的累计总分，会在移动、撤销和重做时同步维护。
  */
-typedef struct GameContext {
+typedef struct {
 	Matrix* matrix;       /**< 当前棋盘对象。 */
 	History* history;     /**< 当前历史对象，拥有保存快照的链表。 */
 	ScoreType score;      /**< 当前累计总分。 */

@@ -37,19 +37,47 @@ typedef struct LinkedListNode {
  *       linked_list_destroy 释放所有普通节点和链表对象本身。
  *       节点的 data 由 destroy_data 回调释放；回调必须非空，并与 data 的实际类型匹配。
  */
-typedef struct LinkedList {
+typedef struct{
 	LinkedListNode sentinel; /**< 内嵌哨兵节点，空表时其 prev、next 都指向自己。 */
 	size_t length;           /**< 普通节点数量，不包含哨兵。 */
 	void (*destroy_data)(void* data); /**< 节点数据释放回调，必须非空。 */
 } LinkedList;
 
-LinkedListNode* linked_list_sentinel(LinkedList* list);
-size_t linked_list_length(const LinkedList* list);
+static inline LinkedListNode* linked_list_sentinel(LinkedList* list) {
+    return &(list->sentinel);
+}
 
-bool linked_list_is_empty(const LinkedList* list);
+static inline bool linked_list_is_sentinel(const LinkedList* list,const LinkedListNode* node) {
+    return node == &(list->sentinel);
+}
 
-LinkedListNode* linked_list_head(LinkedList* list);
-LinkedListNode* linked_list_tail(LinkedList* list);
+static inline LinkedListNode* linked_list_head(const LinkedList* list) {
+    return list->sentinel.next;
+}
+
+static inline LinkedListNode* linked_list_tail(const LinkedList* list) {
+    return list->sentinel.prev;
+}
+
+static inline size_t linked_list_length(const LinkedList* list) {
+    return list->length;
+}
+
+static inline bool linked_list_is_empty(const LinkedList* list) {
+    return list->length == 0;
+}
+
+static inline LinkedListNode* linked_list_prev(const LinkedListNode* node) {
+    return node->prev;
+}
+
+static inline LinkedListNode* linked_list_next(const LinkedListNode* node) {
+    return node->next;
+}
+
+static inline void* linked_list_data(const LinkedListNode* node) {
+    return node->data;
+}
 
 LinkedListNode* linked_list_create_node(void* data);
 void linked_list_destroy_node(LinkedList* list, LinkedListNode* node);
@@ -58,6 +86,7 @@ void linked_list_link(LinkedList* list, LinkedListNode* prev_node, LinkedListNod
 void linked_list_unlink(LinkedList* list, LinkedListNode* node);
 
 void linked_list_remove(LinkedList* list, LinkedListNode* node);
+void linked_list_remove_range(LinkedList* list,LinkedListNode* start,LinkedListNode* stop);
 
 LinkedList* linked_list_create(void (*destroy_data)(void* data));
 void linked_list_destroy(LinkedList* list);
