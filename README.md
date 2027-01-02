@@ -557,8 +557,10 @@ flowchart LR
 | 将未挂载节点连接到两个相邻节点之间 | `linked_list_link` |
 | 将节点从链表摘下但暂不释放 | `linked_list_unlink` |
 | 删除挂载节点并释放节点与数据 | `linked_list_remove` |
-| 释放未挂载节点及数据 | `linked_list_destroy_node` |
+| 删除连续区间内的节点并释放其数据 | `linked_list_remove_range` |
+| 释放未挂载节点及非 NULL 数据 | `linked_list_destroy_node` |
 | 创建空表并保存释放回调 | `linked_list_create`，内部辅助 `static linked_list_create_empty` |
+| 清空所有普通节点但保留链表对象 | `linked_list_clear` |
 | 释放整条表和所有节点 | `linked_list_destroy` |
 | 在头部或尾部插入 | `linked_list_push_front`、`linked_list_push_back` |
 | 在任意锚点前后插入 | `linked_list_insert_before`、`linked_list_insert_after` |
@@ -571,6 +573,9 @@ push_front  → insert_after(sentinel)  → link
 insert_before → link(anchor->prev, node, anchor)
 insert_after  → link(anchor, node, anchor->next)
 remove        → unlink → destroy_node
+remove_range  → 一次摘除整个区间 → 逐个 destroy_node
+clear         → remove_range(head, sentinel)
+destroy       → clear → free(list)
 ```
 
 ### 5.3 模块内组织
@@ -589,13 +594,17 @@ flowchart TD
 
     REMOVE["linked_list_remove"] --> UNLINK["linked_list_unlink"]
     UNLINK --> DN["linked_list_destroy_node"]
-    DN --> CB["destroy_data(node->data)"]
-    DN --> FREE["free(node)"]
+    DN --> HAS_DATA{"node->data != NULL?"}
+    HAS_DATA -->|"是"| CB["list->destroy_data(node->data)"]
+    HAS_DATA -->|"否"| FREE["free(node)"]
+    CB --> FREE
 
-    DESTROY["linked_list_destroy"] --> LOOP["node = head"]
-    LOOP --> CHK{"node == sentinel?"}
-    CHK -->|"否"| NEXT["保存 next"] --> DESTROY_NODE["linked_list_destroy_node"] --> CHK
-    CHK -->|"是"| FREELIST["free(list)"]
+    RANGE["linked_list_remove_range"] --> SPLICE["把 start 的前驱与 stop 接好"]
+    SPLICE --> RANGE_LOOP["逐个保存 next、清空链接并 destroy_node，length--"]
+    RANGE_LOOP --> RANGE_END["到达 stop，stop 保留"]
+    CLEAR["linked_list_clear"] --> RANGE
+    DESTROY["linked_list_destroy"] --> CLEAR
+    DESTROY --> FREELIST["free(list)"]
 ```
 
 ### 5.4 `link` 和 `unlink` 的内部动作
@@ -641,11 +650,14 @@ stateDiagram-v2
 
 - `LinkedList` 对象由 `linked_list_create` 分配，`linked_list_destroy` 最后 `free(list)`。
 - 普通节点由 `linked_list_create_node` 分配，删除节点时才释放。
-- `data` 不复制，不归节点申请；节点释放时通过 `destroy_data(data)` 释放。
-- `destroy_data` 必须非空，回调必须与 `data` 实际类型匹配。
+- `data` 不复制，不归节点申请；节点销毁时仅当 `data != NULL` 才通过 `destroy_data(data)` 释放。
+- `data == NULL` 表示该节点没有需要释放的业务数据，此时跳过回调，仅释放节点本身。
+- `destroy_data` 必须非空，回调必须与非 NULL `data` 的实际类型匹配；不要求回调能够处理 `NULL`。
 - 不变式：`sentinel.next->prev == sentinel`、`sentinel.prev->next == sentinel`；普通节点前后链接互为反向；`length` 等于普通节点数量。
 - `link` 要求节点未挂载、前后节点相邻；`unlink` 要求节点是已挂载的普通节点。重复挂载、重复摘除或传哨兵都是错误用法。
-- 整表销毁时不再逐个 `unlink`，而是保存 `next` 后直接 `destroy_node`，最后释放链表对象。此时 `length` 不再需要维护。
+- `remove_range(start, stop)` 删除 `[start, stop)` 区间，`stop` 必须从 `start` 沿 `next` 可达且不被删除；区间内节点逐个释放，`length` 相应减少。
+- `clear` 等价于 `remove_range(head, sentinel)`：销毁全部普通节点并把链表恢复为空表，但保留链表对象和 `destroy_data` 回调，之后可以继续使用。
+- `destroy` 先调用 `clear`，再释放链表对象本身。
 
 对应文件：
 
@@ -740,9 +752,8 @@ flowchart TD
     S2 -->|"否"| FREE1["matrix_state_destroy(state)"] --> RFALSE
     S2 -->|"是"| TRUNC --> APPEND --> SETCUR --> PRUNE --> RTRUE
 
-    TRUNC --> TRLOOP["current->next != sentinel?"]
-    TRLOOP -->|"是"| REM1["linked_list_remove(list, current->next)"] --> TRLOOP
-    TRLOOP -->|"否"| APPEND
+    TRUNC --> REM1["linked_list_remove_range(list, current->next, sentinel)"]
+    REM1 --> APPEND
 
     PRUNE --> PCHK{"capacity == 0?"}
     PCHK -->|"是"| RTRUE
@@ -767,8 +778,8 @@ history_record(history, matrix, score)
 2. node = linked_list_create_node(state)
        失败 → matrix_state_destroy(state); return false
 3. history_truncate(history)
-       循环 linked_list_remove(list, current->next)
-       直到 current->next == sentinel
+       调用 linked_list_remove_range(list, current->next, sentinel)
+       一次删除 [current->next, sentinel) 的旧重做节点
 4. linked_list_push_back(list, node)
 5. current = node
 6. history_prune(history)
@@ -1133,7 +1144,7 @@ flowchart TD
 flowchart TD
     A["game_destroy(game)"] --> B["history_destroy(game->history)"]
     B --> C["linked_list_destroy(list)"]
-    C --> D["取 head，逐个保存 next 并 destroy_node"]
+    C --> D["linked_list_clear → remove_range(head, sentinel)，逐个 destroy_node"]
     D --> E["destroy_state → matrix_state_destroy"]
     E --> F["free(MatrixState.data) → free(MatrixState)"]
     D --> G["free 每个 LinkedListNode"]
@@ -1173,7 +1184,7 @@ flowchart TB
 
 - `GameContext` 拥有 `Matrix` 和 `History`，`game_destroy` 负责释放它们。
 - `History` 拥有 `LinkedList`，`history_destroy` 调 `linked_list_destroy`。
-- `LinkedList` 拥有所有普通节点；链表节点删除时用 `destroy_data` 回调释放业务数据。
+- `LinkedList` 拥有所有普通节点；链表节点销毁时，仅 `data` 非 NULL 才用 `destroy_data` 回调释放业务数据，`data == NULL` 时跳过回调。
 - 普通节点的 `data` 是 `MatrixState*`；历史链表的回调是 `destroy_state`。
 - `MatrixState` 拥有 `data`；`matrix_state_destroy` 先释放 `data`，再释放结构体。
 - `Matrix` 拥有一块连续的 `CellValue` 数据区；`matrix_destroy` 先 `free(data)`，再释放 `Matrix` 对象。
@@ -1253,7 +1264,7 @@ sequenceDiagram
     History->>List: linked_list_create_node(state)
     alt 成功
         History->>History: history_truncate()
-        History->>List: linked_list_remove(旧重做节点)
+        History->>List: linked_list_remove_range(旧重做节点区间)
         History->>List: linked_list_push_back(node)
         History->>History: current = node; history_prune()
         History->>List: linked_list_remove(超出容量的最旧节点)
@@ -1364,10 +1375,14 @@ ScoreType history_current_state_score(History* history);
 ```c
 /* 查询 */
 LinkedListNode* linked_list_sentinel(LinkedList* list);
+bool linked_list_is_sentinel(const LinkedList* list, const LinkedListNode* node);
 size_t linked_list_length(const LinkedList* list);
 bool linked_list_is_empty(const LinkedList* list);
-LinkedListNode* linked_list_head(LinkedList* list);
-LinkedListNode* linked_list_tail(LinkedList* list);
+LinkedListNode* linked_list_head(const LinkedList* list);
+LinkedListNode* linked_list_tail(const LinkedList* list);
+LinkedListNode* linked_list_prev(const LinkedListNode* node);
+LinkedListNode* linked_list_next(const LinkedListNode* node);
+void* linked_list_data(const LinkedListNode* node);
 
 /* 节点与链接 */
 LinkedListNode* linked_list_create_node(void* data);
@@ -1376,10 +1391,13 @@ void linked_list_link(LinkedList* list, LinkedListNode* prev_node,
                       LinkedListNode* node, LinkedListNode* next_node);
 void linked_list_unlink(LinkedList* list, LinkedListNode* node);
 void linked_list_remove(LinkedList* list, LinkedListNode* node);
+void linked_list_remove_range(LinkedList* list, LinkedListNode* start,
+                              LinkedListNode* stop);
 
 /* 容器 */
 LinkedList* linked_list_create(void (*destroy_data)(void* data));
 void linked_list_destroy(LinkedList* list);
+void linked_list_clear(LinkedList* list);
 void linked_list_push_back(LinkedList* list, LinkedListNode* back_node);
 void linked_list_push_front(LinkedList* list, LinkedListNode* front_node);
 void linked_list_insert_before(LinkedList* list, LinkedListNode* anchor,
@@ -1484,7 +1502,7 @@ game_destroy(game);
 - `Tile` 应使用 `TILE_2`、`TILE_4`；`gen_tile` 不验证传入幂次。
 - `history_undo`/`history_redo` 直接使用前必须调用 `history_can_undo`/`history_can_redo`。
 - `matrix_state_load` 要求快照与目标棋盘尺寸一致。
-- `destroy_data` 必须非空，并且能处理对应节点的 `data`。
+- 链表仅在节点 `data != NULL` 时调用 `destroy_data`；`destroy_data` 必须非空，并与对应非 NULL `data` 的类型匹配，不需要处理 `NULL`。
 - 当前实现不提供线程安全；链表“原子性”只是单线程 API 语义下无失败中途状态。
 
 ### 14.5 复杂度
@@ -1497,6 +1515,8 @@ game_destroy(game);
 | `move_logic` | O(rows × cols) |
 | `matrix_state_save` / `matrix_state_load` | O(rows × cols) |
 | 链表查询、单节点插入/删除 | O(1) |
+| `linked_list_remove_range` | O(k)，k 为被删除的节点数 |
+| `linked_list_clear` | O(n) |
 | `linked_list_destroy` | O(n) |
 | `history_record` | O(rows × cols) 加裁剪删除的节点数 |
 | `game_reload` / `game_undo` / `game_redo` | O(rows × cols) |
@@ -1574,7 +1594,9 @@ linked_list.h / linked_list.c
   职责：通用节点序列
   push_back/front → insert_before/after → linked_list_link
   linked_list_remove → linked_list_unlink → linked_list_destroy_node
-  linked_list_destroy → 逐个 destroy_node → free(list)
+  linked_list_remove_range → 一次摘链 → 逐个 destroy_node
+  linked_list_clear → remove_range(head, sentinel)
+  linked_list_destroy → clear → free(list)
 
 matrix_state.h / matrix_state.c
   职责：单份状态快照
