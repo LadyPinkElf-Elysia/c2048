@@ -145,7 +145,9 @@ void linked_list_remove_range(LinkedList *list, LinkedListNode *start, LinkedLis
 		LinkedListNode *next = node->next;
 		node->prev = NULL;
 		node->next = NULL;
+
 		linked_list_destroy_node(list, node);
+		
 		list->length--;
 		node = next;
 	}

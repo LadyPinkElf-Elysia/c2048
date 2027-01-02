@@ -39,7 +39,7 @@ void history_destroy(History *history)
  */
 bool history_can_undo(const History *history)
 {
-	return linked_list_prev(history->current) != linked_list_sentinel(history->list);
+	return linked_list_is_sentinel(history->list,linked_list_prev(history->current));
 }
 
 /**
@@ -49,7 +49,7 @@ bool history_can_undo(const History *history)
  */
 bool history_can_redo(const History *history)
 {
-	return linked_list_next(history->current) != linked_list_sentinel(history->list);
+	return linked_list_is_sentinel(history->list,linked_list_next(history->current));
 }
 
 /**
